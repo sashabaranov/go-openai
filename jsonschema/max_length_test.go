@@ -33,7 +33,7 @@ func TestDefinitionMaxLengthJSON(t *testing.T) {
 					t.Errorf("Marshal() = %s, want %s", encoded, tt.want)
 				}
 				var decoded jsonschema.Definition
-				if err := json.Unmarshal(encoded, &decoded); err != nil {
+				if err = json.Unmarshal(encoded, &decoded); err != nil {
 					t.Fatal(err)
 				}
 				if !reflect.DeepEqual(decoded.MaxLength, tt.limit) {
@@ -91,7 +91,7 @@ func TestFunctionDefinitionMaxLength(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got any
-		if err := json.Unmarshal(encoded, &got); err != nil {
+		if err = json.Unmarshal(encoded, &got); err != nil {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(got, want) {
@@ -100,7 +100,7 @@ func TestFunctionDefinitionMaxLength(t *testing.T) {
 		var decoded struct {
 			Parameters jsonschema.Definition `json:"parameters"`
 		}
-		if err := json.Unmarshal(encoded, &decoded); err != nil {
+		if err = json.Unmarshal(encoded, &decoded); err != nil {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(decoded.Parameters, wantSchema.Parameters) {

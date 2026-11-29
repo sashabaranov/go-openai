@@ -46,9 +46,10 @@ func main() {
 		dialogue[0].Content, f.Name)
 	resp, err := client.CreateChatCompletion(ctx,
 		openai.ChatCompletionRequest{
-			Model:    openai.GPT4TurboPreview,
-			Messages: dialogue,
-			Tools:    []openai.Tool{t},
+			Model:           openai.GPT6Luna,
+			ReasoningEffort: openai.ReasoningEffortNone,
+			Messages:        dialogue,
+			Tools:           []openai.Tool{t},
 		},
 	)
 	if err != nil || len(resp.Choices) != 1 {
@@ -76,9 +77,10 @@ func main() {
 		f.Name)
 	resp, err = client.CreateChatCompletion(ctx,
 		openai.ChatCompletionRequest{
-			Model:    openai.GPT4TurboPreview,
-			Messages: dialogue,
-			Tools:    []openai.Tool{t},
+			Model:           openai.GPT6Luna,
+			ReasoningEffort: openai.ReasoningEffortNone,
+			Messages:        dialogue,
+			Tools:           []openai.Tool{t},
 		},
 	)
 	if err != nil || len(resp.Choices) != 1 {

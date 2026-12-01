@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 
 	utils "github.com/sashabaranov/go-openai/internal"
 )
@@ -202,7 +203,7 @@ func audioMultipartForm(request AudioRequest, b utils.FormBuilder) error {
 
 	// Create a form field for the temperature (if provided)
 	if request.Temperature != 0 {
-		err = b.WriteField("temperature", fmt.Sprintf("%.2f", request.Temperature))
+		err = b.WriteField("temperature", strconv.FormatFloat(float64(request.Temperature), 'f', -1, 32))
 		if err != nil {
 			return fmt.Errorf("writing temperature: %w", err)
 		}

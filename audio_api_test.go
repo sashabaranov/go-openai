@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -107,6 +108,57 @@ func TestAudioWithOptionalArgs(t *testing.T) {
 			_, err := tc.createFn(ctx, req)
 			checks.NoError(t, err, "audio API error")
 		})
+	}
+}
+
+func TestAudioTemperatureMultipartPrecision(t *testing.T) {
+	endpoints := []struct {
+		path     string
+		createFn func(*openai.Client, context.Context, openai.AudioRequest) (openai.AudioResponse, error)
+	}{
+		{"transcriptions", (*openai.Client).CreateTranscription},
+		{"translations", (*openai.Client).CreateTranslation},
+	}
+	testcases := []struct {
+		name        string
+		temperature float32
+		want        []string
+	}{
+		{name: "0.125", temperature: 0.125, want: []string{"0.125"}},
+		{name: "0.004", temperature: 0.004, want: []string{"0.004"}},
+		{name: "0.5", temperature: 0.5, want: []string{"0.5"}},
+		{name: "zero"},
+	}
+	ctx := context.Background()
+
+	for _, endpoint := range endpoints {
+		for _, tc := range testcases {
+			t.Run(endpoint.path+"/"+tc.name, func(t *testing.T) {
+				client, server, teardown := setupOpenAITestServer()
+				defer teardown()
+				server.RegisterHandler("/v1/audio/"+endpoint.path, func(w http.ResponseWriter, r *http.Request) {
+					if err := r.ParseMultipartForm(1 << 20); err != nil {
+						checks.NoError(t, err, "parse multipart form")
+						http.Error(w, "could not parse multipart form", http.StatusBadRequest)
+						return
+					}
+					if got := r.MultipartForm.Value["temperature"]; !reflect.DeepEqual(got, tc.want) {
+						t.Errorf("temperature = %q, want %q", got, tc.want)
+					}
+					_, err := io.WriteString(w, `{"text":"hello"}`)
+					checks.NoError(t, err, "write response")
+				})
+
+				req := openai.AudioRequest{
+					FilePath:    "fake.mp3",
+					Reader:      strings.NewReader("audio"),
+					Model:       openai.Whisper1,
+					Temperature: tc.temperature,
+				}
+				_, err := endpoint.createFn(client, ctx, req)
+				checks.NoError(t, err, "audio API error")
+			})
+		}
 	}
 }
 

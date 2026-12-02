@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -167,15 +168,39 @@ func TestImageEditSendsOptionalFields(t *testing.T) {
 	checks.NoError(t, err, "CreateEditImage error")
 }
 
+type wantUploadedImage struct {
+	filename    string
+	contentType string
+	content     string
+}
+
+func assertUploadedImage(t *testing.T, index int, fh *multipart.FileHeader, want wantUploadedImage) {
+	t.Helper()
+	if fh.Filename != want.filename {
+		t.Errorf("file[%d].Filename = %q, want %q", index, fh.Filename, want.filename)
+	}
+	if gotCT := fh.Header.Get("Content-Type"); gotCT != want.contentType {
+		t.Errorf("file[%d] Content-Type = %q, want %q", index, gotCT, want.contentType)
+	}
+	f, err := fh.Open()
+	if err != nil {
+		t.Fatalf("file[%d].Open() error: %v", index, err)
+	}
+	data, readErr := io.ReadAll(f)
+	_ = f.Close()
+	if readErr != nil {
+		t.Fatalf("io.ReadAll(file[%d]) error: %v", index, readErr)
+	}
+	if string(data) != want.content {
+		t.Errorf("file[%d] content = %q, want %q", index, string(data), want.content)
+	}
+}
+
 func TestImageEditMultipleImages(t *testing.T) {
 	client, server, teardown := setupOpenAITestServer()
 	defer teardown()
 
-	wantFiles := []struct {
-		filename    string
-		contentType string
-		content     string
-	}{
+	wantFiles := []wantUploadedImage{
 		{filename: "image1.png", contentType: "image/png", content: "image-1-bytes"},
 		{filename: "image2.webp", contentType: "image/webp", content: "image-2-bytes"},
 	}
@@ -187,7 +212,6 @@ func TestImageEditMultipleImages(t *testing.T) {
 			http.Error(w, "could not parse multipart form", http.StatusBadRequest)
 			return
 		}
-
 		if got := len(r.MultipartForm.File["image"]); got != 0 {
 			t.Errorf("unexpected single image parts: got %d, want 0", got)
 		}
@@ -196,27 +220,8 @@ func TestImageEditMultipleImages(t *testing.T) {
 		if len(files) != len(wantFiles) {
 			t.Fatalf("len(image[]) = %d, want %d", len(files), len(wantFiles))
 		}
-
 		for i, fh := range files {
-			want := wantFiles[i]
-			if fh.Filename != want.filename {
-				t.Errorf("file[%d].Filename = %q, want %q", i, fh.Filename, want.filename)
-			}
-			if gotCT := fh.Header.Get("Content-Type"); gotCT != want.contentType {
-				t.Errorf("file[%d] Content-Type = %q, want %q", i, gotCT, want.contentType)
-			}
-			f, err := fh.Open()
-			if err != nil {
-				t.Fatalf("file[%d].Open() error: %v", i, err)
-			}
-			data, readErr := io.ReadAll(f)
-			_ = f.Close()
-			if readErr != nil {
-				t.Fatalf("io.ReadAll(file[%d]) error: %v", i, readErr)
-			}
-			if string(data) != want.content {
-				t.Errorf("file[%d] content = %q, want %q", i, string(data), want.content)
-			}
+			assertUploadedImage(t, i, fh, wantFiles[i])
 		}
 
 		if got := r.FormValue("prompt"); got != "Combine these two images" {

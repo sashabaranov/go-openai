@@ -3,10 +3,16 @@ package openai
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
+
+	utils "github.com/sashabaranov/go-openai/internal"
 )
+
+// ErrImageEditBothFieldsSet is returned when both Image and Images are set in ImageEditRequest.
+var ErrImageEditBothFieldsSet = errors.New("cannot specify both Image and Images in ImageEditRequest")
 
 // Image sizes defined by the OpenAI API.
 const (
@@ -162,16 +168,34 @@ func (f file) ContentType() string {
 
 // ImageEditRequest represents the request structure for the image API.
 // Use WrapReader to wrap an io.Reader with filename and Content-type.
+// Set Image for a single image or Images for multiple images (e.g. gpt-image-1).
 type ImageEditRequest struct {
-	Image          io.Reader `json:"image,omitempty"`
-	Mask           io.Reader `json:"mask,omitempty"`
-	Prompt         string    `json:"prompt,omitempty"`
-	Model          string    `json:"model,omitempty"`
-	N              int       `json:"n,omitempty"`
-	Size           string    `json:"size,omitempty"`
-	ResponseFormat string    `json:"response_format,omitempty"`
-	Quality        string    `json:"quality,omitempty"`
-	User           string    `json:"user,omitempty"`
+	Image          io.Reader   `json:"image,omitempty"`
+	Images         []io.Reader `json:"images,omitempty"`
+	Mask           io.Reader   `json:"mask,omitempty"`
+	Prompt         string      `json:"prompt,omitempty"`
+	Model          string      `json:"model,omitempty"`
+	N              int         `json:"n,omitempty"`
+	Size           string      `json:"size,omitempty"`
+	ResponseFormat string      `json:"response_format,omitempty"`
+	Quality        string      `json:"quality,omitempty"`
+	User           string      `json:"user,omitempty"`
+}
+
+func addEditImages(builder utils.FormBuilder, request ImageEditRequest) error {
+	if request.Image != nil && len(request.Images) > 0 {
+		return ErrImageEditBothFieldsSet
+	}
+	if len(request.Images) > 0 {
+		for _, img := range request.Images {
+			if err := builder.CreateFormFileReader("image[]", img, ""); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	// Single image, filename verification can be postponed.
+	return builder.CreateFormFileReader("image", request.Image, "")
 }
 
 // CreateEditImage - API call to create an image. This is the main endpoint of the DALL-E API.
@@ -179,8 +203,7 @@ func (c *Client) CreateEditImage(ctx context.Context, request ImageEditRequest) 
 	body := &bytes.Buffer{}
 	builder := c.createFormBuilder(body)
 
-	// image, filename verification can be postponed
-	err = builder.CreateFormFileReader("image", request.Image, "")
+	err = addEditImages(builder, request)
 	if err != nil {
 		return
 	}

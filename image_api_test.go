@@ -167,6 +167,82 @@ func TestImageEditSendsOptionalFields(t *testing.T) {
 	checks.NoError(t, err, "CreateEditImage error")
 }
 
+func TestImageEditMultipleImages(t *testing.T) {
+	client, server, teardown := setupOpenAITestServer()
+	defer teardown()
+
+	wantFiles := []struct {
+		filename    string
+		contentType string
+		content     string
+	}{
+		{filename: "image1.png", contentType: "image/png", content: "image-1-bytes"},
+		{filename: "image2.webp", contentType: "image/webp", content: "image-2-bytes"},
+	}
+
+	server.RegisterHandler("/v1/images/edits", func(w http.ResponseWriter, r *http.Request) {
+		const maxMemory = 1 << 20
+		if err := r.ParseMultipartForm(maxMemory); err != nil {
+			t.Errorf("ParseMultipartForm error: %v", err)
+			http.Error(w, "could not parse multipart form", http.StatusBadRequest)
+			return
+		}
+
+		if got := len(r.MultipartForm.File["image"]); got != 0 {
+			t.Errorf("unexpected single image parts: got %d, want 0", got)
+		}
+
+		files := r.MultipartForm.File["image[]"]
+		if len(files) != len(wantFiles) {
+			t.Fatalf("len(image[]) = %d, want %d", len(files), len(wantFiles))
+		}
+
+		for i, fh := range files {
+			want := wantFiles[i]
+			if fh.Filename != want.filename {
+				t.Errorf("file[%d].Filename = %q, want %q", i, fh.Filename, want.filename)
+			}
+			if gotCT := fh.Header.Get("Content-Type"); gotCT != want.contentType {
+				t.Errorf("file[%d] Content-Type = %q, want %q", i, gotCT, want.contentType)
+			}
+			f, err := fh.Open()
+			if err != nil {
+				t.Fatalf("file[%d].Open() error: %v", i, err)
+			}
+			data, readErr := io.ReadAll(f)
+			_ = f.Close()
+			if readErr != nil {
+				t.Fatalf("io.ReadAll(file[%d]) error: %v", i, readErr)
+			}
+			if string(data) != want.content {
+				t.Errorf("file[%d] content = %q, want %q", i, string(data), want.content)
+			}
+		}
+
+		if got := r.FormValue("prompt"); got != "Combine these two images" {
+			t.Errorf("prompt = %q, want %q", got, "Combine these two images")
+		}
+		if got := r.FormValue("model"); got != openai.CreateImageModelGptImage1 {
+			t.Errorf("model = %q, want %q", got, openai.CreateImageModelGptImage1)
+		}
+
+		_, err := fmt.Fprintln(w, `{}`)
+		checks.NoError(t, err, "Write response error")
+	})
+
+	images := make([]io.Reader, len(wantFiles))
+	for i, wf := range wantFiles {
+		images[i] = openai.WrapReader(strings.NewReader(wf.content), wf.filename, wf.contentType)
+	}
+
+	_, err := client.CreateEditImage(context.Background(), openai.ImageEditRequest{
+		Images: images,
+		Prompt: "Combine these two images",
+		Model:  openai.CreateImageModelGptImage1,
+	})
+	checks.NoError(t, err, "CreateEditImage error")
+}
+
 // handleEditImageEndpoint Handles the images endpoint by the test server.
 func handleEditImageEndpoint(w http.ResponseWriter, r *http.Request) {
 	var resBytes []byte

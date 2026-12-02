@@ -207,6 +207,76 @@ func TestImageEditOptionalFieldWriteFailures(t *testing.T) {
 	}
 }
 
+func TestImageEditMultipleImagesValidationAndFailures(t *testing.T) {
+	ctx := context.Background()
+	mockFailedErr := fmt.Errorf("mock form builder fail")
+
+	newClient := func(fb *mockFormBuilder) *Client {
+		cfg := DefaultConfig("")
+		cfg.BaseURL = ""
+		c := NewClientWithConfig(cfg)
+		c.createFormBuilder = func(io.Writer) utils.FormBuilder { return fb }
+		return c
+	}
+
+	t.Run("images fail on first", func(t *testing.T) {
+		fb := &mockFormBuilder{
+			mockCreateFormFileReader: func(field string, _ io.Reader, _ string) error {
+				if field == "image[]" {
+					return mockFailedErr
+				}
+				return nil
+			},
+			mockWriteField: func(string, string) error { return nil },
+			mockClose:      func() error { return nil },
+		}
+		req := ImageEditRequest{
+			Images: []io.Reader{bytes.NewBuffer(nil), bytes.NewBuffer(nil)},
+		}
+		_, err := newClient(fb).CreateEditImage(ctx, req)
+		checks.ErrorIs(t, err, mockFailedErr, "CreateEditImage should return error on first image[] failure")
+	})
+
+	t.Run("images fail on last", func(t *testing.T) {
+		imgs := []io.Reader{bytes.NewBuffer(nil), bytes.NewBuffer(nil)}
+		calls := 0
+		fb := &mockFormBuilder{
+			mockCreateFormFileReader: func(field string, _ io.Reader, _ string) error {
+				if field == "image[]" {
+					calls++
+					if calls == len(imgs) {
+						return mockFailedErr
+					}
+				}
+				return nil
+			},
+			mockWriteField: func(string, string) error { return nil },
+			mockClose:      func() error { return nil },
+		}
+		_, err := newClient(fb).CreateEditImage(ctx, ImageEditRequest{Images: imgs})
+		checks.ErrorIs(t, err, mockFailedErr, "CreateEditImage should return error on subsequent image[] failure")
+	})
+
+	t.Run("both image and images set", func(t *testing.T) {
+		fb := &mockFormBuilder{
+			mockCreateFormFileReader: func(string, io.Reader, string) error { return nil },
+			mockWriteField:           func(string, string) error { return nil },
+			mockClose:                func() error { return nil },
+		}
+		req := ImageEditRequest{
+			Image:  bytes.NewBuffer(nil),
+			Images: []io.Reader{bytes.NewBuffer(nil)},
+		}
+		_, err := newClient(fb).CreateEditImage(ctx, req)
+		checks.ErrorIs(
+			t,
+			err,
+			ErrImageEditBothFieldsSet,
+			"CreateEditImage should fail when both Image and Images are set",
+		)
+	})
+}
+
 func TestVariImageFormBuilderFailures(t *testing.T) {
 	ctx := context.Background()
 	mockFailedErr := fmt.Errorf("mock form builder fail")

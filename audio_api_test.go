@@ -3,12 +3,14 @@ package openai_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -156,5 +158,80 @@ func handleAudioEndpoint(w http.ResponseWriter, r *http.Request) {
 	if _, err = w.Write([]byte(`{"body": "hello"}`)); err != nil {
 		http.Error(w, "failed to write body", http.StatusInternalServerError)
 		return
+	}
+}
+
+func readMultipartFields(t *testing.T, r *http.Request) map[string][]string {
+	t.Helper()
+	_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	checks.NoErrorF(t, err, "failed to parse media type")
+
+	fields := make(map[string][]string)
+	mr := multipart.NewReader(r.Body, params["boundary"])
+	for {
+		part, partErr := mr.NextPart()
+		if errors.Is(partErr, io.EOF) {
+			return fields
+		}
+		checks.NoErrorF(t, partErr, "failed to read multipart part")
+
+		val, readErr := io.ReadAll(part)
+		checks.NoErrorF(t, readErr, "failed to read multipart part body")
+		fields[part.FormName()] = append(fields[part.FormName()], string(val))
+	}
+}
+
+func TestAudioTranscriptionWithLogprobs(t *testing.T) {
+	client, server, teardown := setupOpenAITestServer()
+	defer teardown()
+
+	var gotFields map[string][]string
+	server.RegisterHandler("/v1/audio/transcriptions", func(w http.ResponseWriter, r *http.Request) {
+		gotFields = readMultipartFields(t, r)
+		w.Header().Set("Content-Type", "application/json")
+		_, writeErr := w.Write([]byte(`{
+			"text": "Hello world",
+			"logprobs": [
+				{"token": "Hello", "logprob": -0.00123, "bytes": [72, 101, 108, 108, 111]},
+				{"token": " world", "logprob": -0.00456, "bytes": [32, 119, 111, 114, 108, 100]}
+			]
+		}`))
+		checks.NoError(t, writeErr, "failed to write response")
+	})
+
+	path := filepath.Join(t.TempDir(), "fake.mp3")
+	test.CreateTestFile(t, path)
+
+	resp, err := client.CreateTranscription(context.Background(), openai.AudioRequest{
+		FilePath: path,
+		Model:    openai.GPT4oTranscribe,
+		Format:   openai.AudioResponseFormatJSON,
+		Include: []openai.TranscriptionInclude{
+			openai.TranscriptionIncludeLogprobs,
+		},
+	})
+	checks.NoErrorF(t, err, "CreateTranscription error")
+
+	wantInclude := []string{"logprobs"}
+	if !reflect.DeepEqual(gotFields["include[]"], wantInclude) {
+		t.Fatalf("include[] = %v, want %v", gotFields["include[]"], wantInclude)
+	}
+
+	if resp.Text != "Hello world" {
+		t.Fatalf("resp.Text = %q, want %q", resp.Text, "Hello world")
+	}
+
+	wantLogprobs := []openai.TranscriptionLogprob{
+		{Token: "Hello", Logprob: -0.00123, Bytes: []int{72, 101, 108, 108, 111}},
+		{Token: " world", Logprob: -0.00456, Bytes: []int{32, 119, 111, 114, 108, 100}},
+	}
+	if !reflect.DeepEqual(resp.Logprobs, wantLogprobs) {
+		t.Fatalf("resp.Logprobs = %+v, want %+v", resp.Logprobs, wantLogprobs)
+	}
+
+	rawEmpty, marshalErr := json.Marshal(openai.AudioResponse{Text: "plain"})
+	checks.NoErrorF(t, marshalErr, "marshal AudioResponse without logprobs")
+	if strings.Contains(string(rawEmpty), "logprobs") {
+		t.Fatalf("expected logprobs to be omitted when empty, got %s", string(rawEmpty))
 	}
 }

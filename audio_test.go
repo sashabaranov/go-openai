@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	utils "github.com/sashabaranov/go-openai/internal"
@@ -31,6 +32,9 @@ func TestAudioWithFailingFormBuilder(t *testing.T) {
 			TranscriptionTimestampGranularityWord,
 		},
 		ChunkingStrategy: "auto",
+		Include: []TranscriptionInclude{
+			TranscriptionIncludeLogprobs,
+		},
 	}
 
 	mockFailedErr := fmt.Errorf("mock form builder fail")
@@ -56,7 +60,7 @@ func TestAudioWithFailingFormBuilder(t *testing.T) {
 
 	failOn := []string{
 		"model", "prompt", "temperature", "language",
-		"response_format", "timestamp_granularities[]", "chunking_strategy",
+		"response_format", "timestamp_granularities[]", "chunking_strategy", "include[]",
 	}
 	for _, failingField := range failOn {
 		failForField = failingField
@@ -129,6 +133,53 @@ func TestAudioChunkingStrategyField(t *testing.T) {
 	t.Run("unset", func(t *testing.T) {
 		if _, seen := captureChunkingStrategy(t, path, nil); seen {
 			t.Fatalf("chunking_strategy should not be written when unset")
+		}
+	})
+}
+
+// captureInclude runs audioMultipartForm and returns the values written for include[].
+func captureInclude(t *testing.T, path string, include []TranscriptionInclude) ([]string, bool) {
+	t.Helper()
+
+	var got []string
+	seen := false
+	mockBuilder := &mockFormBuilder{
+		mockCreateFormFile: func(string, *os.File) error { return nil },
+		mockWriteField: func(field, value string) error {
+			if field == "include[]" {
+				seen = true
+				got = append(got, value)
+			}
+			return nil
+		},
+		mockClose: func() error { return nil },
+	}
+
+	req := AudioRequest{FilePath: path, Model: GPT4oTranscribe, Include: include}
+	if err := audioMultipartForm(req, mockBuilder); err != nil {
+		t.Fatalf("audioMultipartForm returned error: %v", err)
+	}
+	return got, seen
+}
+
+func TestAudioIncludeField(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fake.mp3")
+	test.CreateTestFile(t, path)
+
+	t.Run("logprobs", func(t *testing.T) {
+		got, seen := captureInclude(t, path, []TranscriptionInclude{TranscriptionIncludeLogprobs})
+		if !seen {
+			t.Fatalf("include[] field was not written")
+		}
+		want := []string{"logprobs"}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("include[] = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("unset", func(t *testing.T) {
+		if _, seen := captureInclude(t, path, nil); seen {
+			t.Fatalf("include[] should not be written when unset")
 		}
 	})
 }

@@ -39,6 +39,15 @@ const (
 	TranscriptionTimestampGranularitySegment TranscriptionTimestampGranularity = "segment"
 )
 
+// TranscriptionInclude is additional information to include in a transcription response.
+type TranscriptionInclude string
+
+const (
+	// TranscriptionIncludeLogprobs returns the log probabilities of the tokens in the transcription.
+	// It only works with AudioResponseFormatJSON and supported gpt-4o-transcribe models.
+	TranscriptionIncludeLogprobs TranscriptionInclude = "logprobs"
+)
+
 // TranscriptionChunkingStrategy configures server-side VAD chunking for transcription.
 // Assign it to AudioRequest.ChunkingStrategy when you need explicit control; pass the
 // string "auto" instead to let the server pick the boundaries.
@@ -69,6 +78,10 @@ type AudioRequest struct {
 	// such as gpt-4o-transcribe-diarize require it on longer audio, otherwise the API rejects
 	// the request. Pass the string "auto" or a TranscriptionChunkingStrategy. Only for transcription.
 	ChunkingStrategy any
+
+	// Include requests additional information in the response, e.g. TranscriptionIncludeLogprobs.
+	// Only for transcription.
+	Include []TranscriptionInclude
 }
 
 // AudioResponse represents a response structure for audio API.
@@ -95,8 +108,17 @@ type AudioResponse struct {
 		End   float64 `json:"end"`
 	} `json:"words"`
 	Text string `json:"text"`
+	// Logprobs contains token log probabilities when TranscriptionIncludeLogprobs is requested.
+	Logprobs []TranscriptionLogprob `json:"logprobs,omitempty"`
 
 	httpHeader
+}
+
+// TranscriptionLogprob is the log probability of a token in the transcription.
+type TranscriptionLogprob struct {
+	Token   string  `json:"token"`
+	Logprob float64 `json:"logprob"`
+	Bytes   []int   `json:"bytes"`
 }
 
 type audioTextResponse struct {
@@ -226,6 +248,11 @@ func audioMultipartForm(request AudioRequest, b utils.FormBuilder) error {
 		return err
 	}
 
+	// Create form fields for the include options (if provided)
+	if err = writeInclude(request.Include, b); err != nil {
+		return err
+	}
+
 	// Close the multipart writer
 	return b.Close()
 }
@@ -234,6 +261,15 @@ func writeTimestampGranularities(granularities []TranscriptionTimestampGranulari
 	for _, tg := range granularities {
 		if err := b.WriteField("timestamp_granularities[]", string(tg)); err != nil {
 			return fmt.Errorf("writing timestamp_granularities[]: %w", err)
+		}
+	}
+	return nil
+}
+
+func writeInclude(include []TranscriptionInclude, b utils.FormBuilder) error {
+	for _, inc := range include {
+		if err := b.WriteField("include[]", string(inc)); err != nil {
+			return fmt.Errorf("writing include[]: %w", err)
 		}
 	}
 	return nil

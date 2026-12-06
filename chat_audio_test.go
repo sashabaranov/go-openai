@@ -62,8 +62,8 @@ func TestChatCompletionRequestAssistantAudio(t *testing.T) {
 	var body struct {
 		Messages []json.RawMessage
 	}
-	if err := json.Unmarshal(data, &body); err != nil {
-		t.Fatal(err)
+	if decodeErr := json.Unmarshal(data, &body); decodeErr != nil {
+		t.Fatal(decodeErr)
 	}
 	if len(body.Messages) != 2 {
 		t.Fatalf("got %d messages, want 2", len(body.Messages))

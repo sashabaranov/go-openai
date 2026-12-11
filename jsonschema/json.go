@@ -75,11 +75,33 @@ func (d *Definition) Unmarshal(content string, v any) error {
 	return VerifySchemaAndUnmarshal(*d, []byte(content), v)
 }
 
+// GenerateSchemaForType generates a JSON Schema for the type of v.
+//
+// Named struct types are emitted once under $defs and referenced with $ref.
+// A description, enum or nullable tag on a field of such a type would end up
+// as a sibling keyword of that $ref, which OpenAI Structured Outputs
+// (strict: true) rejects. Those references are replaced by a copy of the
+// referenced definition carrying the field's metadata, or, when the reference
+// is part of a cycle that cannot be inlined, wrapped in a single-branch anyOf.
 func GenerateSchemaForType(v any) (*Definition, error) {
 	var defs = make(map[string]Definition)
 	def, err := reflectSchema(reflect.TypeOf(v), defs)
 	if err != nil {
 		return nil, err
+	}
+	// The definitions are only complete once reflectSchema has returned, so
+	// annotated references are resolved here rather than while reflecting.
+	// Each definition is resolved against the original ones, which keeps the
+	// result independent of the order in which the definitions are visited.
+	source := make(map[string]Definition, len(defs))
+	for name, definition := range defs {
+		source[name] = definition
+	}
+	resolveRefSiblings(def, source, make(map[string]bool))
+	for name, definition := range source {
+		resolved := cloneDefinition(definition)
+		resolveRefSiblings(&resolved, source, make(map[string]bool))
+		defs[name] = resolved
 	}
 	// If the schema has a root $ref, resolve it by:
 	// 1. Extracting the key from the $ref.
@@ -232,8 +254,106 @@ func containsRef(def Definition, targetRef string) bool {
 		}
 	}
 
+	for _, sub := range def.AnyOf {
+		if containsRef(sub, targetRef) {
+			return true
+		}
+	}
+
 	if def.Items != nil && containsRef(*def.Items, targetRef) {
 		return true
 	}
 	return false
+}
+
+// resolveRefSiblings rewrites d in place so that none of the references in it
+// is accompanied by sibling keywords. A reference that carries field metadata
+// is replaced by a copy of the definition it points to, with the metadata
+// applied to the copy. resolving holds the definitions that are currently
+// being inlined; a reference back to one of them would inline forever, so it
+// is wrapped in a single-branch anyOf instead.
+func resolveRefSiblings(d *Definition, defs map[string]Definition, resolving map[string]bool) {
+	if d.Ref != "" && hasRefSiblings(*d) {
+		key := strings.TrimPrefix(d.Ref, "#/$defs/")
+		target, ok := defs[key]
+		if !ok {
+			return
+		}
+		if resolving[key] {
+			*d = wrapRef(*d)
+			return
+		}
+		resolving[key] = true
+		inline := cloneDefinition(target)
+		resolveRefSiblings(&inline, defs, resolving)
+		delete(resolving, key)
+
+		inline.Description = d.Description
+		inline.Enum = d.Enum
+		inline.Nullable = d.Nullable
+		*d = inline
+		return
+	}
+
+	for name, prop := range d.Properties {
+		resolveRefSiblings(&prop, defs, resolving)
+		d.Properties[name] = prop
+	}
+	for i := range d.AnyOf {
+		resolveRefSiblings(&d.AnyOf[i], defs, resolving)
+	}
+	if d.Items != nil {
+		resolveRefSiblings(d.Items, defs, resolving)
+	}
+}
+
+// hasRefSiblings reports whether d is a reference that carries field metadata.
+func hasRefSiblings(d Definition) bool {
+	return d.Description != "" || len(d.Enum) > 0 || d.Nullable
+}
+
+// wrapRef keeps the metadata of a reference next to an anyOf holding the bare
+// $ref, which is the only way to annotate a reference that cannot be inlined.
+func wrapRef(d Definition) Definition {
+	return Definition{
+		Description: d.Description,
+		Enum:        d.Enum,
+		Nullable:    d.Nullable,
+		AnyOf:       []Definition{{Ref: d.Ref}},
+	}
+}
+
+// cloneDefinition returns a deep copy of d, so that an inlined copy can be
+// modified without affecting the definition it was copied from.
+func cloneDefinition(d Definition) Definition {
+	out := d
+	if d.Enum != nil {
+		out.Enum = append([]string(nil), d.Enum...)
+	}
+	if d.Required != nil {
+		out.Required = append([]string(nil), d.Required...)
+	}
+	if d.Properties != nil {
+		out.Properties = make(map[string]Definition, len(d.Properties))
+		for name, prop := range d.Properties {
+			out.Properties[name] = cloneDefinition(prop)
+		}
+	}
+	if d.AnyOf != nil {
+		out.AnyOf = make([]Definition, len(d.AnyOf))
+		for i, sub := range d.AnyOf {
+			out.AnyOf[i] = cloneDefinition(sub)
+		}
+	}
+	if d.Items != nil {
+		items := cloneDefinition(*d.Items)
+		out.Items = &items
+	}
+	if d.Defs != nil {
+		out.Defs = make(map[string]Definition, len(d.Defs))
+		for name, sub := range d.Defs {
+			out.Defs[name] = cloneDefinition(sub)
+		}
+	}
+	return out
 }

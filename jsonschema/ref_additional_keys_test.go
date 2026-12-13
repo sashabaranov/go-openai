@@ -25,6 +25,11 @@ type PaletteWithNullable struct {
 	Primary ColorInfo `json:"primary" nullable:"true"`
 }
 
+type TreeNode struct {
+	Name  string    `json:"name"`
+	Child *TreeNode `json:"child" description:"child node"`
+}
+
 func schemaAsMap(t *testing.T, v any) map[string]any {
 	t.Helper()
 	schema, err := jsonschema.GenerateSchemaForType(v)
@@ -103,5 +108,36 @@ func TestGenerateSchema_RefShouldNotAppearAlongsideNullable(t *testing.T) {
 	}
 	if primary["type"] != "object" {
 		t.Errorf("Expected resolved 'primary' property to have type 'object', got %v", primary["type"])
+	}
+}
+
+func TestGenerateSchema_RecursiveFieldKeepsRefWithDescription(t *testing.T) {
+	schema := schemaAsMap(t, TreeNode{})
+	child := property(t, schema, "child")
+
+	if ref := child["$ref"]; ref != "#/$defs/TreeNode" {
+		t.Fatalf("Recursive child must keep its $ref while its definition is still being built; got %v", child)
+	}
+	if child["description"] != "child node" {
+		t.Errorf("Expected recursive child description to be preserved, got %v", child["description"])
+	}
+	defs, ok := schema["$defs"].(map[string]any)
+	if !ok {
+		t.Fatalf("Expected $defs to keep the recursive definition; got %v", schema["$defs"])
+	}
+	node, ok := defs["TreeNode"].(map[string]any)
+	if !ok {
+		t.Fatalf("Expected $defs/TreeNode, got %v", defs)
+	}
+	properties, ok := node["properties"].(map[string]any)
+	if !ok {
+		t.Fatalf("Expected $defs/TreeNode/properties, got %v", node)
+	}
+	defChild, ok := properties["child"].(map[string]any)
+	if !ok {
+		t.Fatalf("Expected $defs/TreeNode/properties/child, got %v", properties)
+	}
+	if ref := defChild["$ref"]; ref != "#/$defs/TreeNode" {
+		t.Errorf("Expected the definition's recursive child to keep its $ref, got %v", defChild)
 	}
 }

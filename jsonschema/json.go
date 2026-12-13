@@ -206,7 +206,9 @@ func reflectSchemaObject(t reflect.Type, defs map[string]Definition) (*Definitio
 // applyFieldTagSchema applies description, enum and nullable struct tags to a
 // field schema. OpenAI's strict structured outputs reject a $ref that also
 // carries sibling keywords, so a tagged $ref is resolved to the referenced
-// definition first.
+// definition first. A recursive type is still an empty placeholder while its
+// own definition is built; keep the $ref in that case so the recursion shape
+// is not replaced by an empty object.
 func applyFieldTagSchema(item *Definition, field reflect.StructField, defs map[string]Definition) {
 	description := field.Tag.Get("description")
 	enum := field.Tag.Get("enum")
@@ -214,7 +216,7 @@ func applyFieldTagSchema(item *Definition, field reflect.StructField, defs map[s
 
 	if item.Ref != "" && (description != "" || enum != "" || nullableTag != "") {
 		key := strings.TrimPrefix(item.Ref, "#/$defs/")
-		if definition, ok := defs[key]; ok {
+		if definition, ok := defs[key]; ok && definition.Type != "" {
 			*item = definition
 		}
 	}

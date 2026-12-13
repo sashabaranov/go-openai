@@ -187,32 +187,7 @@ func reflectSchemaObject(t reflect.Type, defs map[string]Definition) (*Definitio
 		if err != nil {
 			return nil, err
 		}
-
-		description := field.Tag.Get("description")
-		enum := field.Tag.Get("enum")
-		nullableTag := field.Tag.Get("nullable")
-
-		// OpenAI's strict structured outputs reject a $ref that also carries
-		// sibling keywords. Resolve the reference when this field adds one.
-		if item.Ref != "" && (description != "" || enum != "" || nullableTag != "") {
-			key := strings.TrimPrefix(item.Ref, "#/$defs/")
-			if definition, ok := defs[key]; ok {
-				resolved := definition
-				item = &resolved
-			}
-		}
-
-		if description != "" {
-			item.Description = description
-		}
-		if enum != "" {
-			item.Enum = strings.Split(enum, ",")
-		}
-
-		if nullableTag != "" {
-			nullable, _ := strconv.ParseBool(nullableTag)
-			item.Nullable = nullable
-		}
+		applyFieldTagSchema(item, field, defs)
 
 		properties[jsonTag] = *item
 
@@ -226,6 +201,33 @@ func reflectSchemaObject(t reflect.Type, defs map[string]Definition) (*Definitio
 	d.Required = requiredFields
 	d.Properties = properties
 	return &d, nil
+}
+
+// applyFieldTagSchema applies description, enum and nullable struct tags to a
+// field schema. OpenAI's strict structured outputs reject a $ref that also
+// carries sibling keywords, so a tagged $ref is resolved to the referenced
+// definition first.
+func applyFieldTagSchema(item *Definition, field reflect.StructField, defs map[string]Definition) {
+	description := field.Tag.Get("description")
+	enum := field.Tag.Get("enum")
+	nullableTag := field.Tag.Get("nullable")
+
+	if item.Ref != "" && (description != "" || enum != "" || nullableTag != "") {
+		key := strings.TrimPrefix(item.Ref, "#/$defs/")
+		if definition, ok := defs[key]; ok {
+			*item = definition
+		}
+	}
+	if description != "" {
+		item.Description = description
+	}
+	if enum != "" {
+		item.Enum = strings.Split(enum, ",")
+	}
+	if nullableTag != "" {
+		nullable, _ := strconv.ParseBool(nullableTag)
+		item.Nullable = nullable
+	}
 }
 
 func containsRef(def Definition, targetRef string) bool {

@@ -36,8 +36,8 @@ func schemaAsMap(t *testing.T, v any) map[string]any {
 		t.Fatalf("Failed to marshal schema: %v", err)
 	}
 	var result map[string]any
-	if err := json.Unmarshal(schemaBytes, &result); err != nil {
-		t.Fatalf("Failed to unmarshal schema JSON: %v", err)
+	if unmarshalErr := json.Unmarshal(schemaBytes, &result); unmarshalErr != nil {
+		t.Fatalf("Failed to unmarshal schema JSON: %v", unmarshalErr)
 	}
 	return result
 }
@@ -86,7 +86,7 @@ func TestGenerateSchema_SharedDefinitionStaysForFieldsWithoutSiblings(t *testing
 	if !ok {
 		t.Fatalf("Expected $defs to keep the shared definition; got %v", schema["$defs"])
 	}
-	if _, ok := defs["ColorInfo"]; !ok {
+	if _, hasColorInfo := defs["ColorInfo"]; !hasColorInfo {
 		t.Errorf("Expected $defs/ColorInfo for the secondary reference; got %v", defs)
 	}
 }

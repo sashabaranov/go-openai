@@ -5,11 +5,13 @@
 package jsonschema
 
 import (
+	"encoding"
 	"encoding/json"
 	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type DataType string
@@ -22,6 +24,12 @@ const (
 	Array   DataType = "array"
 	Null    DataType = "null"
 	Boolean DataType = "boolean"
+)
+
+var (
+	textMarshalerType = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
+	jsonMarshalerType = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
+	timeType          = reflect.TypeOf(time.Time{})
 )
 
 // Definition is a struct for describing a JSON Schema.
@@ -108,6 +116,14 @@ func GenerateSchemaForType(v any) (*Definition, error) {
 
 func reflectSchema(t reflect.Type, defs map[string]Definition) (*Definition, error) {
 	var d Definition
+	// encoding/json encodes these values as JSON strings: time.Time as an
+	// RFC 3339 string, byte slices as base64, and types with a value-receiver
+	// MarshalText through that method. Their underlying Go shapes (struct,
+	// slice, array) would describe a value the decoder never accepts.
+	if stringEncoded(t) {
+		d.Type = String
+		return &d, nil
+	}
 	switch t.Kind() {
 	case reflect.String:
 		d.Type = String
@@ -157,6 +173,20 @@ func reflectSchema(t reflect.Type, defs map[string]Definition) (*Definition, err
 	default:
 	}
 	return &d, nil
+}
+
+func stringEncoded(t reflect.Type) bool {
+	if t == timeType {
+		return true
+	}
+	if t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8 {
+		// json.RawMessage and other byte slices with their own MarshalJSON
+		// keep whatever that method emits.
+		return !t.Implements(jsonMarshalerType)
+	}
+	// json.Marshaler takes precedence over TextMarshaler, so only infer a
+	// string when the type does not customize its JSON representation.
+	return t.Implements(textMarshalerType) && !t.Implements(jsonMarshalerType)
 }
 
 func reflectSchemaObject(t reflect.Type, defs map[string]Definition) (*Definition, error) {

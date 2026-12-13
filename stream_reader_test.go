@@ -91,8 +91,8 @@ func TestStreamReaderRecvRawWithoutTrailingNewline(t *testing.T) {
 	if !bytes.Equal(rawLine, []byte("{\"key\": \"value\"}")) {
 		t.Fatalf("Did not return raw line: %v", string(rawLine))
 	}
-	if _, err := stream.RecvRaw(); !errors.Is(err, io.EOF) {
-		t.Fatalf("expected EOF after the final line, got %v", err)
+	if _, nextErr := stream.RecvRaw(); !errors.Is(nextErr, io.EOF) {
+		t.Fatalf("expected EOF after the final line, got %v", nextErr)
 	}
 }
 

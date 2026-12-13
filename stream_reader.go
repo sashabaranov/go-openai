@@ -62,7 +62,10 @@ func (stream *streamReader[T]) processLines() ([]byte, error) {
 
 	for {
 		rawLine, readErr := stream.reader.ReadBytes('\n')
-		if readErr != nil || hasErrorPrefix {
+		// ReadBytes returns the final line together with io.EOF when the
+		// server does not terminate it with a newline. Process that line
+		// before reporting EOF; otherwise the last event is dropped.
+		if hasErrorPrefix || (readErr != nil && (readErr != io.EOF || len(rawLine) == 0)) {
 			respErr := stream.unmarshalError()
 			// respErr.Error can be nil even when respErr itself isn't:
 			// any payload that round-trips through unmarshaler.Unmarshal

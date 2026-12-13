@@ -78,6 +78,24 @@ func TestStreamReaderRecvRaw(t *testing.T) {
 	}
 }
 
+func TestStreamReaderRecvRawWithoutTrailingNewline(t *testing.T) {
+	stream := &streamReader[ChatCompletionStreamResponse]{
+		reader:         bufio.NewReader(bytes.NewReader([]byte("data: {\"key\": \"value\"}"))),
+		errAccumulator: utils.NewErrorAccumulator(),
+		unmarshaler:    &utils.JSONUnmarshaler{},
+	}
+	rawLine, err := stream.RecvRaw()
+	if err != nil {
+		t.Fatalf("Did not return the final raw line without a trailing newline: %v", err)
+	}
+	if !bytes.Equal(rawLine, []byte("{\"key\": \"value\"}")) {
+		t.Fatalf("Did not return raw line: %v", string(rawLine))
+	}
+	if _, nextErr := stream.RecvRaw(); !errors.Is(nextErr, io.EOF) {
+		t.Fatalf("expected EOF after the final line, got %v", nextErr)
+	}
+}
+
 // Regression for #1060. When the read aborts (context cancel, network
 // reset, etc) and whatever was buffered in errAccumulator happens to
 // parse as an ErrorResponse with a nil Error field, the stream used to

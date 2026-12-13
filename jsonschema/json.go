@@ -187,17 +187,30 @@ func reflectSchemaObject(t reflect.Type, defs map[string]Definition) (*Definitio
 		if err != nil {
 			return nil, err
 		}
+
 		description := field.Tag.Get("description")
+		enum := field.Tag.Get("enum")
+		nullableTag := field.Tag.Get("nullable")
+
+		// OpenAI's strict structured outputs reject a $ref that also carries
+		// sibling keywords. Resolve the reference when this field adds one.
+		if item.Ref != "" && (description != "" || enum != "" || nullableTag != "") {
+			key := strings.TrimPrefix(item.Ref, "#/$defs/")
+			if definition, ok := defs[key]; ok {
+				resolved := definition
+				item = &resolved
+			}
+		}
+
 		if description != "" {
 			item.Description = description
 		}
-		enum := field.Tag.Get("enum")
 		if enum != "" {
 			item.Enum = strings.Split(enum, ",")
 		}
 
-		if n := field.Tag.Get("nullable"); n != "" {
-			nullable, _ := strconv.ParseBool(n)
+		if nullableTag != "" {
+			nullable, _ := strconv.ParseBool(nullableTag)
 			item.Nullable = nullable
 		}
 

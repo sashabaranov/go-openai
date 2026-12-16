@@ -59,15 +59,15 @@ type ResponseTool = Tool
 // NewResponseFunctionTool converts a function definition to the inline function
 // tool representation expected by the Responses API.
 func NewResponseFunctionTool(function FunctionDefinition) ResponseTool {
+	// Unlike Chat Completions, the Responses API enforces strict mode when
+	// "strict" is omitted, so it is always sent explicitly.
 	parameters := map[string]any{
 		"name":       function.Name,
 		"parameters": function.Parameters,
+		"strict":     function.Strict,
 	}
 	if function.Description != "" {
 		parameters["description"] = function.Description
-	}
-	if function.Strict {
-		parameters["strict"] = true
 	}
 	return ResponseTool{Type: ToolTypeFunction, Parameters: parameters}
 }

@@ -164,11 +164,57 @@ func reflectSchemaObject(t reflect.Type, defs map[string]Definition) (*Definitio
 		Type:                 Object,
 		AdditionalProperties: false,
 	}
+	fields, err := collectObjectFields(t, defs, map[reflect.Type]bool{}, 0, false)
+	if err != nil {
+		return nil, err
+	}
 	properties := make(map[string]Definition)
 	var requiredFields []string
+	for i, f := range fields {
+		if dominantField(fields, f.name) != i {
+			continue
+		}
+		properties[f.name] = f.definition
+		if f.required {
+			requiredFields = append(requiredFields, f.name)
+		}
+	}
+	d.Required = requiredFields
+	d.Properties = properties
+	return &d, nil
+}
+
+// objectField is a candidate property of an object schema, either declared on
+// the struct itself or promoted from an embedded struct.
+type objectField struct {
+	name       string
+	definition Definition
+	required   bool
+	tagged     bool // the name comes from a json tag
+	depth      int  // embedding depth; 0 for fields declared on the struct
+}
+
+// collectObjectFields lists the fields of t followed by the fields promoted
+// from its embedded structs. encoding/json promotes these fields into the
+// enclosing object, so the schema has to describe them inline too. visiting
+// holds the struct types on the current embedding path: an embedded type that
+// is already on it is skipped, as in encoding/json, so that recursive
+// embedding terminates. optional is set below a pointer embedding, which may
+// be nil, so its fields are never required.
+func collectObjectFields(
+	t reflect.Type,
+	defs map[string]Definition,
+	visiting map[reflect.Type]bool,
+	depth int,
+	optional bool,
+) ([]objectField, error) {
+	visiting[t] = true
+	defer delete(visiting, t)
+
+	var fields []objectField
 	for i := 0; i < t.NumField(); i++ {
 		field := t.Field(i)
-		if !field.IsExported() {
+		if _, promoted := promotedStructType(field); promoted || !field.IsExported() {
 			continue
 		}
 		jsonTag := field.Tag.Get("json")
@@ -201,18 +247,88 @@ func reflectSchemaObject(t reflect.Type, defs map[string]Definition) (*Definitio
 			item.Nullable = nullable
 		}
 
-		properties[jsonTag] = *item
-
 		if s := field.Tag.Get("required"); s != "" {
 			required, _ = strconv.ParseBool(s)
 		}
-		if required {
-			requiredFields = append(requiredFields, jsonTag)
+		fields = append(fields, objectField{
+			name:       jsonTag,
+			definition: *item,
+			required:   required && !optional,
+			tagged:     field.Tag.Get("json") != "",
+			depth:      depth,
+		})
+	}
+	for i := 0; i < t.NumField(); i++ {
+		field := t.Field(i)
+		embeddedType, ok := promotedStructType(field)
+		if !ok || visiting[embeddedType] {
+			continue
+		}
+		promoted, err := collectObjectFields(
+			embeddedType, defs, visiting, depth+1,
+			optional || field.Type.Kind() == reflect.Pointer,
+		)
+		if err != nil {
+			return nil, err
+		}
+		fields = append(fields, promoted...)
+	}
+	return fields, nil
+}
+
+// dominantField returns the index in fields of the field that wins the JSON
+// name, or -1 if there is none. Like encoding/json, the shallowest field wins;
+// among fields at the same depth a single tagged one wins; otherwise the name
+// is ambiguous and all of them are dropped.
+func dominantField(fields []objectField, name string) int {
+	minDepth := -1
+	for _, f := range fields {
+		if f.name == name && (minDepth < 0 || f.depth < minDepth) {
+			minDepth = f.depth
 		}
 	}
-	d.Required = requiredFields
-	d.Properties = properties
-	return &d, nil
+	winner, count, taggedWinner, taggedCount := -1, 0, -1, 0
+	for i, f := range fields {
+		if f.name != name || f.depth != minDepth {
+			continue
+		}
+		winner, count = i, count+1
+		if f.tagged {
+			taggedWinner, taggedCount = i, taggedCount+1
+		}
+	}
+	switch {
+	case count == 1:
+		return winner
+	case taggedCount == 1:
+		return taggedWinner
+	default:
+		return -1
+	}
+}
+
+// promotedStructType reports whether field is an embedded struct (or pointer
+// to struct) without a JSON name, whose fields encoding/json promotes into the
+// enclosing object, and returns the struct type.
+func promotedStructType(field reflect.StructField) (reflect.Type, bool) {
+	if !field.Anonymous {
+		return nil, false
+	}
+	tag := field.Tag.Get("json")
+	if tag == "-" {
+		return nil, false
+	}
+	if name, _, _ := strings.Cut(tag, ","); name != "" {
+		return nil, false
+	}
+	t := field.Type
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct {
+		return nil, false
+	}
+	return t, true
 }
 
 func containsRef(def Definition, targetRef string) bool {

@@ -2,6 +2,7 @@ package openai
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 )
 
@@ -298,6 +299,18 @@ type CompletionChoice struct {
 	Index        int           `json:"index"`
 	FinishReason string        `json:"finish_reason"`
 	LogProbs     LogprobResult `json:"logprobs"`
+}
+
+// MarshalJSON reports a null finish reason until the completion has finished.
+func (c CompletionChoice) MarshalJSON() ([]byte, error) {
+	type choice CompletionChoice
+	if c.FinishReason != "" {
+		return json.Marshal(choice(c))
+	}
+	return json.Marshal(struct {
+		choice
+		FinishReason *string `json:"finish_reason"`
+	}{choice: choice(c)})
 }
 
 // LogprobResult represents logprob result of Choice.

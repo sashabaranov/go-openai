@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,6 +102,52 @@ func TestCreateCompletionStream(t *testing.T) {
 	_, streamErr = stream.Recv()
 	if !errors.Is(streamErr, io.EOF) {
 		t.Errorf("stream.Recv() did not return EOF when the stream is finished: %v", streamErr)
+	}
+}
+
+func TestCreateCompletionStreamFinishReason(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{"non-terminal", `null`, `null`},
+		{"empty", `""`, `null`},
+		{"terminal", `"stop"`, `"stop"`},
+		{"unknown", `"future\"\\\nreason"`, `"future\"\\\nreason"`},
+		{"literal null", `"null"`, `"null"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const chunk = `{"choices":[{"text":"word","index":1,"finish_reason":%s,"logprobs":{"tokens":["word"]}}]}`
+			config := openai.DefaultConfig("")
+			config.HTTPClient = rawResponseDoer(func(*http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {"text/event-stream"}},
+					Body:       io.NopCloser(strings.NewReader(fmt.Sprintf("data: "+chunk+"\n\ndata: [DONE]\n\n", tc.input))),
+				}, nil
+			})
+			client := openai.NewClientWithConfig(config)
+			stream, err := client.CreateCompletionStream(context.Background(), openai.CompletionRequest{
+				Model: "text-davinci-002", Prompt: "Example",
+			})
+			checks.NoErrorF(t, err, "CreateCompletionStream failed")
+			defer stream.Close()
+
+			response, err := stream.Recv()
+			checks.NoErrorF(t, err, "Recv failed")
+			data, err := json.Marshal(response)
+			checks.NoErrorF(t, err, "Marshal failed")
+			var result struct {
+				Choices []struct {
+					FinishReason json.RawMessage `json:"finish_reason"`
+				} `json:"choices"`
+			}
+			checks.NoErrorF(t, json.Unmarshal(data, &result), "unmarshal serialized response")
+			if len(result.Choices) != 1 || string(result.Choices[0].FinishReason) != tc.want {
+				t.Fatalf("got %s, want finish_reason %s", data, tc.want)
+			}
+		})
 	}
 }
 

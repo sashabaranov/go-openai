@@ -747,7 +747,7 @@ func TestStructToSchemaEmbeddedStruct(t *testing.T) {
 			"name":{"type":"string"},
 			"labels":{"type":"array","items":{"type":"string"}}
 		},
-		"required":["name","labels","id","created_by"],
+		"required":["name","labels","id"],
 		"additionalProperties":false
 	}`
 	var wantMap map[string]any
@@ -759,6 +759,8 @@ func TestStructToSchemaEmbeddedStruct(t *testing.T) {
 		t.Errorf("GenerateSchemaForType() = %s, want %s", gotJSON, want)
 	}
 
+	// created_by comes through a pointer embedding that may be nil, so it
+	// must not be required.
 	// A document produced by encoding/json for the same type must satisfy
 	// the schema and decode back without losing the promoted fields.
 	in := embeddingRecord{
@@ -777,5 +779,117 @@ func TestStructToSchemaEmbeddedStruct(t *testing.T) {
 	}
 	if out.ID != "rec-1" || out.EmbeddedAudit == nil || out.CreatedBy != "alice" || out.Name != "first" {
 		t.Errorf("Unmarshal(%s) = %+v", data, out)
+	}
+}
+
+// Self-embedding through a pointer; encoding/json skips the repeated type.
+type recursiveEmbedding struct {
+	*recursiveEmbedding
+	X int `json:"x"`
+}
+
+type mutualA struct {
+	*mutualB
+	A int `json:"a"`
+}
+
+type mutualB struct {
+	*mutualA
+	B int `json:"b"`
+}
+
+func TestStructToSchemaRecursiveEmbedding(t *testing.T) {
+	for name, v := range map[string]any{
+		"self":   recursiveEmbedding{},
+		"mutual": mutualA{},
+	} {
+		schema, err := jsonschema.GenerateSchemaForType(v)
+		if err != nil {
+			t.Fatalf("%s: GenerateSchemaForType error = %v", name, err)
+		}
+		got := structToMap(t, schema)
+		props, _ := got["properties"].(map[string]any)
+		if name == "self" && len(props) != 1 {
+			t.Errorf("self: properties = %v, want only x", props)
+		}
+		if name == "mutual" && len(props) != 2 {
+			t.Errorf("mutual: properties = %v, want a and b", props)
+		}
+	}
+}
+
+type depthC struct {
+	ID int `json:"id"`
+}
+
+type depthA struct {
+	depthC
+}
+
+type depthB struct {
+	ID string `json:"id"`
+}
+
+type depthSame1 struct {
+	Dup int
+}
+
+type depthSame2 struct {
+	Dup string
+}
+
+// encoding/json: id at depth 1 (B) shadows id at depth 2 (A.C).
+type depthShadow struct {
+	depthA
+	depthB
+}
+
+// Two untagged fields with the same name at one depth are ambiguous and both dropped.
+type depthAmbiguous struct {
+	depthSame1
+	depthSame2
+	Keep bool `json:"keep"`
+}
+
+func TestStructToSchemaEmbeddedDepth(t *testing.T) {
+	schema, err := jsonschema.GenerateSchemaForType(depthShadow{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := structToMap(t, schema)
+	props := got["properties"].(map[string]any)
+	if id, _ := props["id"].(map[string]any); id["type"] != "string" || len(props) != 1 {
+		t.Errorf("properties = %v, want only id of type string", props)
+	}
+
+	schema, err = jsonschema.GenerateSchemaForType(depthAmbiguous{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	props = structToMap(t, schema)["properties"].(map[string]any)
+	if _, ok := props["Dup"]; ok || len(props) != 1 {
+		t.Errorf("properties = %v, want only keep", props)
+	}
+}
+
+type optionalInner struct {
+	Req int `json:"req"`
+}
+
+type optionalOuter struct {
+	*optionalInner
+	Own int `json:"own"`
+}
+
+func TestStructToSchemaPointerEmbeddedNotRequired(t *testing.T) {
+	schema, err := jsonschema.GenerateSchemaForType(optionalOuter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"own"}; !reflect.DeepEqual(schema.Required, want) {
+		t.Errorf("Required = %v, want %v", schema.Required, want)
+	}
+	if _, ok := schema.Properties["req"]; !ok {
+		t.Errorf("req missing from properties %v", schema.Properties)
 	}
 }

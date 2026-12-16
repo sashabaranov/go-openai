@@ -189,6 +189,34 @@ func TestCreateResponseExtraBodyPreservesSchemaNumbers(t *testing.T) {
 	}
 }
 
+func TestNewResponseFunctionToolSendsStrictFalse(t *testing.T) {
+	// The Responses API treats a function tool without "strict" as strict, so a
+	// non-strict definition has to send "strict": false explicitly.
+	functionTool := openai.NewResponseFunctionTool(openai.FunctionDefinition{
+		Name: "get_weather",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"city": map[string]any{"type": "string"},
+				"unit": map[string]any{"type": "string"},
+			},
+			"required": []string{"city"},
+		},
+	})
+	encoded, err := json.Marshal(functionTool)
+	checks.NoError(t, err, "marshal response function tool")
+
+	var got map[string]any
+	checks.NoError(t, json.Unmarshal(encoded, &got), "unmarshal response function tool")
+	strict, exists := got["strict"]
+	if !exists {
+		t.Fatalf("non-strict function tool must send strict=false, got %s", encoded)
+	}
+	if strict != false {
+		t.Errorf("strict = %v, want false", strict)
+	}
+}
+
 func TestCreateResponseUsesOutputTextConvenienceField(t *testing.T) {
 	response := openai.CreateResponseResponse{
 		OutputText: "convenience text",

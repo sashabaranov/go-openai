@@ -168,7 +168,7 @@ func reflectSchemaObject(t reflect.Type, defs map[string]Definition) (*Definitio
 	var requiredFields []string
 	for i := 0; i < t.NumField(); i++ {
 		field := t.Field(i)
-		if !field.IsExported() {
+		if _, promoted := promotedStructType(field); promoted || !field.IsExported() {
 			continue
 		}
 		jsonTag := field.Tag.Get("json")
@@ -210,9 +210,73 @@ func reflectSchemaObject(t reflect.Type, defs map[string]Definition) (*Definitio
 			requiredFields = append(requiredFields, jsonTag)
 		}
 	}
+	requiredFields, err := addPromotedFields(t, defs, properties, requiredFields)
+	if err != nil {
+		return nil, err
+	}
 	d.Required = requiredFields
 	d.Properties = properties
 	return &d, nil
+}
+
+// addPromotedFields adds the fields of t's embedded structs to properties and
+// returns required extended with the promoted required fields. encoding/json
+// promotes these fields into the enclosing object, so the schema has to
+// describe them inline too. Fields declared directly on t take precedence over
+// promoted fields with the same JSON name, as they do in encoding/json.
+func addPromotedFields(
+	t reflect.Type,
+	defs map[string]Definition,
+	properties map[string]Definition,
+	required []string,
+) ([]string, error) {
+	for i := 0; i < t.NumField(); i++ {
+		embeddedType, ok := promotedStructType(t.Field(i))
+		if !ok {
+			continue
+		}
+		object, err := reflectSchemaObject(embeddedType, defs)
+		if err != nil {
+			return nil, err
+		}
+		promoted := make(map[string]bool)
+		for name, property := range object.Properties {
+			if _, exists := properties[name]; !exists {
+				properties[name] = property
+				promoted[name] = true
+			}
+		}
+		for _, name := range object.Required {
+			if promoted[name] {
+				required = append(required, name)
+			}
+		}
+	}
+	return required, nil
+}
+
+// promotedStructType reports whether field is an embedded struct (or pointer
+// to struct) without a JSON name, whose fields encoding/json promotes into the
+// enclosing object, and returns the struct type.
+func promotedStructType(field reflect.StructField) (reflect.Type, bool) {
+	if !field.Anonymous {
+		return nil, false
+	}
+	tag := field.Tag.Get("json")
+	if tag == "-" {
+		return nil, false
+	}
+	if name, _, _ := strings.Cut(tag, ","); name != "" {
+		return nil, false
+	}
+	t := field.Type
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct {
+		return nil, false
+	}
+	return t, true
 }
 
 func containsRef(def Definition, targetRef string) bool {

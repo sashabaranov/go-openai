@@ -714,3 +714,68 @@ func structToMap(t *testing.T, v any) map[string]any {
 	}
 	return got
 }
+
+type embeddedBase struct {
+	ID      string `json:"id"`
+	Comment string `json:"comment,omitempty"`
+	Name    string `json:"name" description:"shadowed by the outer field"`
+}
+
+type EmbeddedAudit struct {
+	CreatedBy string `json:"created_by"`
+}
+
+type embeddingRecord struct {
+	embeddedBase
+	*EmbeddedAudit
+	Name   string   `json:"name"`
+	Labels []string `json:"labels"`
+}
+
+func TestStructToSchemaEmbeddedStruct(t *testing.T) {
+	schema, err := jsonschema.GenerateSchemaForType(embeddingRecord{})
+	if err != nil {
+		t.Fatalf("GenerateSchemaForType error = %v", err)
+	}
+
+	want := `{
+		"type":"object",
+		"properties":{
+			"id":{"type":"string"},
+			"comment":{"type":"string"},
+			"created_by":{"type":"string"},
+			"name":{"type":"string"},
+			"labels":{"type":"array","items":{"type":"string"}}
+		},
+		"required":["name","labels","id","created_by"],
+		"additionalProperties":false
+	}`
+	var wantMap map[string]any
+	if err = json.Unmarshal([]byte(want), &wantMap); err != nil {
+		t.Fatal(err)
+	}
+	if got := structToMap(t, schema); !reflect.DeepEqual(got, wantMap) {
+		gotJSON, _ := json.Marshal(schema)
+		t.Errorf("GenerateSchemaForType() = %s, want %s", gotJSON, want)
+	}
+
+	// A document produced by encoding/json for the same type must satisfy
+	// the schema and decode back without losing the promoted fields.
+	in := embeddingRecord{
+		embeddedBase:  embeddedBase{ID: "rec-1"},
+		EmbeddedAudit: &EmbeddedAudit{CreatedBy: "alice"},
+		Name:          "first",
+		Labels:        []string{"a"},
+	}
+	data, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out embeddingRecord
+	if err = schema.Unmarshal(string(data), &out); err != nil {
+		t.Fatalf("Unmarshal(%s) error = %v", data, err)
+	}
+	if out.ID != "rec-1" || out.EmbeddedAudit == nil || out.CreatedBy != "alice" || out.Name != "first" {
+		t.Errorf("Unmarshal(%s) = %+v", data, out)
+	}
+}

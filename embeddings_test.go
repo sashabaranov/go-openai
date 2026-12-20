@@ -258,6 +258,17 @@ func TestEmbeddingResponseBase64_ToEmbeddingResponse(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "valid base64 with a partial float32",
+			fields: fields{
+				Data: []openai.Base64Embedding{
+					{Embedding: "AACAPw=="}, // 1.0
+					{Embedding: "AACAPwA="}, // 1.0 followed by a stray byte
+				},
+			},
+			want:    openai.EmbeddingResponse{},
+			wantErr: true,
+		},
+		{
 			name: "Invalid embedding",
 			fields: fields{
 				Data: []openai.Base64Embedding{

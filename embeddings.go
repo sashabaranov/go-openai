@@ -88,6 +88,10 @@ func (b base64String) Decode() ([]float32, error) {
 	}
 
 	const sizeOfFloat32 = 4
+	if len(decodedData)%sizeOfFloat32 != 0 {
+		return nil, errors.New("invalid embedding: decoded byte length must be a multiple of 4")
+	}
+
 	floats := make([]float32, len(decodedData)/sizeOfFloat32)
 	for i := 0; i < len(floats); i++ {
 		floats[i] = math.Float32frombits(binary.LittleEndian.Uint32(decodedData[i*4 : (i+1)*4]))

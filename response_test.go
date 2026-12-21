@@ -1,6 +1,7 @@
 package openai_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -245,6 +246,51 @@ func TestCreateResponseError(t *testing.T) {
 	}
 	if apiError.HTTPStatusCode != http.StatusTooManyRequests {
 		t.Errorf("expected status 429, got %d", apiError.HTTPStatusCode)
+	}
+}
+
+func TestResponseToolRoundTrip(t *testing.T) {
+	const input = `{"input":"lookup","tools":[
+		{"type":"function","name":"lookup","strict":false,"parameters":{
+			"type":"object","properties":{"id":{"type":"integer","enum":[9007199254740993]}}
+		}},
+		{"type":"file_search","vector_store_ids":["vs_1"]}
+	]}`
+	var request openai.CreateResponseRequest
+	checks.NoErrorF(t, json.Unmarshal([]byte(input), &request))
+	if request.Tools[0].Parameters["name"] != "lookup" {
+		t.Fatalf("missing inline function name: %#v", request.Tools[0])
+	}
+
+	encoded, err := json.Marshal(request)
+	checks.NoErrorF(t, err)
+	decode := func(data []byte) map[string]any {
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.UseNumber()
+		var result map[string]any
+		checks.NoErrorF(t, decoder.Decode(&result))
+		return result
+	}
+	if !reflect.DeepEqual(decode(encoded), decode([]byte(input))) {
+		t.Errorf("tools changed on round trip: %s", encoded)
+	}
+}
+
+func TestToolUnmarshalJSON(t *testing.T) {
+	tool := openai.Tool{Parameters: map[string]any{"name": "old"}}
+	const chat = `{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}`
+	checks.NoErrorF(t, json.Unmarshal([]byte(chat), &tool))
+	if tool.Type != openai.ToolTypeFunction || tool.Function == nil ||
+		tool.Function.Name != "lookup" || tool.Parameters != nil {
+		t.Errorf("unexpected chat tool: %#v", tool)
+	}
+
+	checks.NoErrorF(t, json.Unmarshal([]byte("null"), &tool))
+	if tool.Function == nil {
+		t.Error("null cleared the existing tool")
+	}
+	for _, invalid := range []string{`[]`, `{"type":42}`, `{"function":"lookup"}`} {
+		checks.HasError(t, json.Unmarshal([]byte(invalid), &tool), invalid)
 	}
 }
 

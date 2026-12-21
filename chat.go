@@ -1,10 +1,12 @@
 package openai
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 )
 
 // Chat message role defined by the OpenAI API.
@@ -371,6 +373,36 @@ type Tool struct {
 	// Parameters contains Responses API tool properties that are serialized next to type.
 	// For example: {"search_context_size": "low"} for a web search tool.
 	Parameters map[string]any `json:"-"`
+}
+
+// UnmarshalJSON keeps inline Responses API fields in Parameters and decodes
+// nested Chat Completions functions into Function.
+func (t *Tool) UnmarshalJSON(data []byte) error {
+	var fields map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber() // Tool schemas can contain integers that don't fit in a float64.
+	if err := decoder.Decode(&fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return nil
+	}
+
+	type toolAlias Tool
+	var tool toolAlias
+	if err := json.Unmarshal(data, &tool); err != nil {
+		return err
+	}
+	for key := range fields {
+		if strings.EqualFold(key, "type") || strings.EqualFold(key, "function") {
+			delete(fields, key)
+		}
+	}
+	if len(fields) > 0 {
+		tool.Parameters = fields
+	}
+	*t = Tool(tool)
+	return nil
 }
 
 // MarshalJSON preserves the nested Chat Completions function format while also

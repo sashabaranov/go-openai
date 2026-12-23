@@ -96,6 +96,14 @@ func (b base64String) Decode() ([]float32, error) {
 	return floats, nil
 }
 
+func encodeBase64Embedding(v []float32) base64String {
+	raw := make([]byte, 4*len(v))
+	for i, x := range v {
+		binary.LittleEndian.PutUint32(raw[4*i:], math.Float32bits(x))
+	}
+	return base64String(base64.StdEncoding.EncodeToString(raw))
+}
+
 // Base64Embedding is a container for base64 encoded embeddings.
 type Base64Embedding struct {
 	Object    string       `json:"object"`
@@ -137,6 +145,26 @@ func (r *EmbeddingResponseBase64) ToEmbeddingResponse() (EmbeddingResponse, erro
 		Usage:      r.Usage,
 		httpHeader: r.httpHeader,
 	}, nil
+}
+
+// ToEmbeddingResponseBase64 converts an EmbeddingResponse to an EmbeddingResponseBase64,
+// encoding each vector as standard base64 of little-endian float32 bytes.
+func (r *EmbeddingResponse) ToEmbeddingResponseBase64() EmbeddingResponseBase64 {
+	data := make([]Base64Embedding, len(r.Data))
+	for i, e := range r.Data {
+		data[i] = Base64Embedding{
+			Object:    e.Object,
+			Embedding: encodeBase64Embedding(e.Embedding),
+			Index:     e.Index,
+		}
+	}
+	return EmbeddingResponseBase64{
+		Object:     r.Object,
+		Model:      r.Model,
+		Data:       data,
+		Usage:      r.Usage,
+		httpHeader: r.httpHeader,
+	}
 }
 
 type EmbeddingRequestConverter interface {

@@ -290,6 +290,28 @@ func TestEmbeddingResponseBase64_ToEmbeddingResponse(t *testing.T) {
 	}
 }
 
+func TestEmbeddingResponse_ToEmbeddingResponseBase64(t *testing.T) {
+	r := &openai.EmbeddingResponse{
+		Object: "list",
+		Model:  openai.SmallEmbedding3,
+		Data: []openai.Embedding{
+			{Object: "embedding", Embedding: []float32{1, -2, 0}, Index: 0},
+			{Object: "embedding", Embedding: []float32{}, Index: 1},
+		},
+	}
+	got := r.ToEmbeddingResponseBase64()
+	if string(got.Data[0].Embedding) != "AACAPwAAAMAAAAAA" {
+		t.Errorf("unexpected base64: %s", got.Data[0].Embedding)
+	}
+	back, err := got.ToEmbeddingResponse()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(back.Data, r.Data) {
+		t.Errorf("round trip mismatch: %#v vs %#v", back.Data, r.Data)
+	}
+}
+
 func TestDotProduct(t *testing.T) {
 	v1 := &openai.Embedding{Embedding: []float32{1, 2, 3}}
 	v2 := &openai.Embedding{Embedding: []float32{2, 4, 6}}

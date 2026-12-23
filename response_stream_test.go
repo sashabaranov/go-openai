@@ -133,3 +133,68 @@ func TestCreateResponseStreamMalformedEvent(t *testing.T) {
 		t.Fatalf("expected JSON syntax error, got %T: %v", err, err)
 	}
 }
+
+func TestCreateResponseStreamToolSearch(t *testing.T) {
+	client, server, teardown := setupOpenAITestServer()
+	defer teardown()
+
+	const added = `{"type":"response.output_item.added","item":{"type":"tool_search_call","arguments":{}}}`
+	const args = `{"paths":["crm"]}`
+	const done = `{"type":"response.output_item.done","item":{"type":"tool_search_call",` +
+		`"execution":"server","arguments":` + args + `}}`
+	const loaded = `{"type":"response.output_item.done","item":{"type":"tool_search_output","tools":[]}}`
+	const function = `{"type":"response.output_item.done","item":{"type":"function_call",` +
+		`"name":"lookup","arguments":"{\"id\":42}"}}`
+	const completed = `{"type":"response.completed","response":{"status":"completed"}}`
+
+	server.RegisterHandler("/v1/responses", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, event := range []string{added, done, loaded, function, completed} {
+			_, err := w.Write([]byte("data: " + event + "\n\n"))
+			checks.NoError(t, err, "write event")
+		}
+	})
+
+	stream, err := client.CreateResponseStream(context.Background(), openai.CreateResponseRequest{
+		Model: "gpt-5.4",
+		Input: "Find the customer",
+		Tools: []openai.ResponseTool{{Type: "tool_search"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+
+	for _, want := range []struct{ raw, arguments string }{
+		{added, "{}"},
+		{done, args},
+		{loaded, ""},
+		{function, `{"id":42}`},
+	} {
+		event, recvErr := stream.Recv()
+		if recvErr != nil {
+			t.Fatalf("receive %s: %v", want.raw, recvErr)
+		}
+		if event.Item == nil || event.Item.Arguments != want.arguments || string(event.Raw) != want.raw {
+			t.Fatalf("expected %s with arguments %q, got %+v", want.raw, want.arguments, event)
+		}
+	}
+	final, err := stream.Recv()
+	if err != nil || final.Type != openai.ResponseStreamEventCompleted {
+		t.Fatalf("expected response.completed, got %s, %v", final.Type, err)
+	}
+}
+
+func TestResponseStreamRejectsMalformedItems(t *testing.T) {
+	for _, item := range []string{
+		`{"type":"function_call","arguments":{}}`,
+		`{"type":"tool_search_call","arguments":{},"status":false}`,
+	} {
+		data := `{"type":"response.output_item.done","item":` + item + `}`
+		var event openai.ResponseStreamEvent
+		var typeErr *json.UnmarshalTypeError
+		if err := json.Unmarshal([]byte(data), &event); !errors.As(err, &typeErr) {
+			t.Fatalf("expected a type error for %s, got %v", item, err)
+		}
+	}
+}

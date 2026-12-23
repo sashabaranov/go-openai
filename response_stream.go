@@ -95,11 +95,39 @@ type ResponseStreamEvent struct {
 // forward compatibility with event variants added by the API.
 func (e *ResponseStreamEvent) UnmarshalJSON(data []byte) error {
 	type eventAlias ResponseStreamEvent
-	if err := json.Unmarshal(data, (*eventAlias)(e)); err != nil {
+	wire := struct {
+		*eventAlias
+		Item *responseStreamItem `json:"item"`
+	}{(*eventAlias)(e), (*responseStreamItem)(e.Item)}
+	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
 	}
+	e.Item = (*ResponseOutputItem)(wire.Item)
 	e.Raw = append(e.Raw[:0], data...)
 	return nil
+}
+
+// responseStreamItem handles the different argument encodings without changing
+// the public ResponseOutputItem.Arguments string field.
+type responseStreamItem ResponseOutputItem
+
+func (item *responseStreamItem) UnmarshalJSON(data []byte) error {
+	wire := struct {
+		*ResponseOutputItem
+		Arguments json.RawMessage `json:"arguments"`
+	}{ResponseOutputItem: (*ResponseOutputItem)(item)}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	if len(wire.Arguments) == 0 {
+		return nil
+	}
+	// Tool search sends an object. Keep its JSON intact, including large IDs.
+	if item.Type == "tool_search_call" && wire.Arguments[0] == '{' {
+		item.Arguments = string(wire.Arguments)
+		return nil
+	}
+	return json.Unmarshal(wire.Arguments, &item.Arguments)
 }
 
 // ResponseStream reads server-sent events from a streaming Responses API request.

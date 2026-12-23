@@ -97,9 +97,10 @@ func (b base64String) Decode() ([]float32, error) {
 }
 
 func encodeBase64Embedding(v []float32) base64String {
-	raw := make([]byte, 4*len(v))
+	const sizeOfFloat32 = 4
+	raw := make([]byte, sizeOfFloat32*len(v))
 	for i, x := range v {
-		binary.LittleEndian.PutUint32(raw[4*i:], math.Float32bits(x))
+		binary.LittleEndian.PutUint32(raw[sizeOfFloat32*i:], math.Float32bits(x))
 	}
 	return base64String(base64.StdEncoding.EncodeToString(raw))
 }

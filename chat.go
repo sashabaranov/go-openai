@@ -197,6 +197,22 @@ type ToolCall struct {
 	Custom *CustomToolCall `json:"custom,omitempty"`
 }
 
+// MarshalJSON omits the empty function object on custom tool calls.
+// Function is a value for compatibility with the function-tool API, so the
+// struct tag alone cannot omit it.
+func (t ToolCall) MarshalJSON() ([]byte, error) {
+	type Alias ToolCall
+	if t.Custom == nil {
+		return json.Marshal(Alias(t))
+	}
+	return json.Marshal(struct {
+		Alias
+		Function *FunctionCall `json:"function,omitempty"`
+	}{
+		Alias: Alias(t),
+	})
+}
+
 // CustomToolCall is the custom tool that the model called.
 type CustomToolCall struct {
 	Name string `json:"name"`

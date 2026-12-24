@@ -43,6 +43,9 @@ func TestToolCallCustomTypeDeserialization(t *testing.T) {
 	checks.NoError(t, err, "marshal custom tool call")
 	var roundTrip map[string]any
 	checks.NoError(t, json.Unmarshal(serialized, &roundTrip), "unmarshal serialized custom tool call")
+	if _, ok := roundTrip["function"]; ok {
+		t.Fatalf("custom tool call carries an empty function object: %s", serialized)
+	}
 	custom, ok := roundTrip["custom"].(map[string]any)
 	if !ok {
 		t.Fatalf("expected custom key after round trip, got %s", serialized)

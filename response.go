@@ -309,6 +309,10 @@ type ResponseOutputItem struct {
 	Action    any                     `json:"action,omitempty"`
 	Results   any                     `json:"results,omitempty"`
 	Output    any                     `json:"output,omitempty"`
+
+	// EncryptedContent holds opaque reasoning or compaction data. Use the
+	// value from response.output_item.done for subsequent requests.
+	EncryptedContent string `json:"encrypted_content,omitempty"`
 }
 
 // CreateResponseResponse represents a response returned by the Responses API.

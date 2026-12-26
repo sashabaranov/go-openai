@@ -87,6 +87,37 @@ func TestCreateResponseStream(t *testing.T) {
 	checks.ErrorIs(t, err, io.EOF, "expected repeated stream EOF")
 }
 
+func TestCreateResponseStreamEncryptedContent(t *testing.T) {
+	client, server, teardown := setupOpenAITestServer()
+	defer teardown()
+
+	server.RegisterHandler("/v1/responses", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		data := `data: {"type":"response.output_item.added","output_index":0,"sequence_number":1,` +
+			`"item":{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"partial"}}` + "\n\n" +
+			`data: {"type":"response.output_item.done","output_index":0,"sequence_number":2,` +
+			`"item":{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"final+/=="}}` + "\n\n"
+		_, err := w.Write([]byte(data))
+		checks.NoError(t, err, "write stream")
+	})
+
+	stream, err := client.CreateResponseStream(context.Background(), openai.CreateResponseRequest{
+		Model:   openai.GPT5,
+		Input:   "Hello",
+		Include: []openai.ResponseInclude{openai.ResponseIncludeReasoningEncryptedContent},
+	})
+	checks.NoError(t, err, "CreateResponseStream returned error")
+	defer stream.Close()
+
+	for _, want := range []string{"partial", "final+/=="} {
+		event, recvErr := stream.Recv()
+		checks.NoError(t, recvErr, "receive reasoning item")
+		if event.Item == nil || event.Item.EncryptedContent != want {
+			t.Fatalf("expected encrypted_content %q, got item %#v", want, event.Item)
+		}
+	}
+}
+
 func TestCreateResponseStreamHTTPError(t *testing.T) {
 	client, server, teardown := setupOpenAITestServer()
 	defer teardown()

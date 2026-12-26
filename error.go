@@ -93,10 +93,11 @@ func (e *APIError) UnmarshalJSON(data []byte) (err error) {
 
 	// if the api returned a number, we need to force an integer
 	// since the json package defaults to float64
-	var intCode int
+	// and use a pointer to tell null, meaning there is no code, from 0
+	var intCode *int
 	err = json.Unmarshal(rawMap["code"], &intCode)
-	if err == nil {
-		e.Code = intCode
+	if err == nil && intCode != nil {
+		e.Code = *intCode
 		return nil
 	}
 

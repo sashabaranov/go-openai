@@ -179,6 +179,22 @@ func TestAPIErrorUnmarshalJSON(t *testing.T) {
 				assertAPIErrorCode(t, apiErr, nil)
 			},
 		},
+		{
+			name:     "parse succeeds when the code is null",
+			response: `{"code":null,"message":"I'm a teapot","param":"prompt","type":"teapot_error"}`,
+			hasError: false,
+			checkFunc: func(t *testing.T, apiErr openai.APIError) {
+				assertAPIErrorCode(t, apiErr, nil)
+			},
+		},
+		{
+			name:     "parse succeeds when the code is zero",
+			response: `{"code":0,"message":"I'm a teapot","param":"prompt","type":"teapot_error"}`,
+			hasError: false,
+			checkFunc: func(t *testing.T, apiErr openai.APIError) {
+				assertAPIErrorCode(t, apiErr, 0)
+			},
+		},
 		// testcase for param field
 		{
 			name:     "parse failed when the param is bool",

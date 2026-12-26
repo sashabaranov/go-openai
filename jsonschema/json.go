@@ -59,15 +59,18 @@ type Definition struct {
 	AnyOf []Definition `json:"anyOf,omitempty"`
 }
 
-func (d *Definition) MarshalJSON() ([]byte, error) {
-	if d.Properties == nil {
-		d.Properties = make(map[string]Definition)
-	}
+// MarshalJSON writes the properties of an object schema even when there are none,
+// because the OpenAI API rejects function parameters without them.
+func (d Definition) MarshalJSON() ([]byte, error) {
 	type Alias Definition
+	if d.Type != Object || len(d.Properties) > 0 {
+		return json.Marshal(Alias(d))
+	}
 	return json.Marshal(struct {
 		Alias
+		Properties struct{} `json:"properties"`
 	}{
-		Alias: (Alias)(*d),
+		Alias: Alias(d),
 	})
 }
 

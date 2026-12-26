@@ -20,6 +20,30 @@ func TestDefinition_MarshalJSON(t *testing.T) {
 			want: `{}`,
 		},
 		{
+			name: "Test with object Definition without properties",
+			def:  jsonschema.Definition{Type: jsonschema.Object},
+			want: `{"type":"object","properties":{}}`,
+		},
+		{
+			name: "Test with nested object Definition without properties",
+			def: jsonschema.Definition{
+				Type: jsonschema.Object,
+				Properties: map[string]jsonschema.Definition{
+					"filter": {Type: jsonschema.Object, AdditionalProperties: true},
+				},
+			},
+			want: `{
+				"type":"object",
+				"properties":{
+						"filter":{
+							"type":"object",
+							"properties":{},
+							"additionalProperties":true
+						}
+				}
+			}`,
+		},
+		{
 			name: "Test with Definition properties set",
 			def: jsonschema.Definition{
 				Type:        jsonschema.String,
@@ -269,6 +293,7 @@ func TestStructToSchema(t *testing.T) {
 			in:   struct{}{},
 			want: `{
 				"type":"object",
+				"properties":{},
 				"additionalProperties":false
 			}`,
 		},
@@ -414,6 +439,7 @@ func TestStructToSchema(t *testing.T) {
 			},
 			want: `{
 				"type":"object",
+				"properties":{},
 				"additionalProperties":false
 			}`,
 		},

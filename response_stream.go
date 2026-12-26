@@ -79,6 +79,8 @@ type ResponseStreamEvent struct {
 	SummaryIndex      int                     `json:"summary_index,omitempty"`
 	Delta             string                  `json:"delta,omitempty"`
 	Text              string                  `json:"text,omitempty"`
+	Refusal           string                  `json:"refusal,omitempty"`
+	Input             string                  `json:"input,omitempty"`
 	Arguments         string                  `json:"arguments,omitempty"`
 	PartialImageB64   string                  `json:"partial_image_b64,omitempty"`
 	PartialImageIndex int                     `json:"partial_image_index,omitempty"`

@@ -133,3 +133,30 @@ func TestCreateResponseStreamMalformedEvent(t *testing.T) {
 		t.Fatalf("expected JSON syntax error, got %T: %v", err, err)
 	}
 }
+
+func TestResponseStreamDonePayloads(t *testing.T) {
+	tests := []struct {
+		data    string
+		kind    openai.ResponseStreamEventType
+		refusal string
+		input   string
+	}{
+		{
+			data:    `{"type":"response.refusal.done","refusal":"I cannot help with that."}`,
+			kind:    openai.ResponseStreamEventRefusalDone,
+			refusal: "I cannot help with that.",
+		},
+		{
+			data:  `{"type":"response.custom_tool_call_input.done","input":"print(42)\n"}`,
+			kind:  openai.ResponseStreamEventCustomToolInputDone,
+			input: "print(42)\n",
+		},
+	}
+	for _, tt := range tests {
+		var event openai.ResponseStreamEvent
+		checks.NoError(t, json.Unmarshal([]byte(tt.data), &event), "decode done event")
+		if event.Type != tt.kind || event.Refusal != tt.refusal || event.Input != tt.input {
+			t.Errorf("unexpected payload for %s: type=%q refusal=%q input=%q", tt.kind, event.Type, event.Refusal, event.Input)
+		}
+	}
+}

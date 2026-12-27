@@ -110,6 +110,44 @@ func TestCreateResponseStreamHTTPError(t *testing.T) {
 	}
 }
 
+func TestResponseStreamContainerFileCitation(t *testing.T) {
+	client, server, teardown := setupOpenAITestServer()
+	defer teardown()
+
+	const citation = `{"type":"container_file_citation","container_id":"cntr_1",` +
+		`"file_id":"cfile_1","filename":"report.csv"}`
+	server.RegisterHandler("/v1/responses", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		data := `data: {"type":"response.output_text.annotation.added","annotation":` + citation + "}\n\n" +
+			`data: {"type":"response.output_item.done","item":{"type":"message","content":[` +
+			`{"type":"output_text","annotations":[` + citation + `]}]}}` + "\n\n"
+		_, err := w.Write([]byte(data))
+		checks.NoError(t, err, "write citations")
+	})
+
+	stream, err := client.CreateResponseStream(context.Background(), openai.CreateResponseRequest{
+		Model: openai.GPT4o,
+		Input: "Generate a CSV report",
+	})
+	checks.NoError(t, err, "create response stream")
+	defer stream.Close()
+
+	added, err := stream.Recv()
+	checks.NoError(t, err, "receive annotation")
+	if added.Annotation == nil || added.Annotation.ContainerID != "cntr_1" || added.Annotation.FileID != "cfile_1" {
+		t.Fatalf("unexpected annotation: %+v", added.Annotation)
+	}
+
+	done, err := stream.Recv()
+	checks.NoError(t, err, "receive completed item")
+	if done.Item == nil || len(done.Item.Content) != 1 || len(done.Item.Content[0].Annotations) != 1 {
+		t.Fatalf("unexpected output item: %+v", done.Item)
+	}
+	if got := done.Item.Content[0].Annotations[0]; got != *added.Annotation {
+		t.Errorf("item citation %+v differs from added annotation %+v", got, added.Annotation)
+	}
+}
+
 func TestCreateResponseStreamMalformedEvent(t *testing.T) {
 	client, server, teardown := setupOpenAITestServer()
 	defer teardown()

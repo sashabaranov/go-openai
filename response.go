@@ -269,6 +269,9 @@ type ResponseAnnotation struct {
 	EndIndex   int    `json:"end_index,omitempty"`
 	URL        string `json:"url,omitempty"`
 	Title      string `json:"title,omitempty"`
+
+	// ContainerID and FileID identify the download for a container_file_citation.
+	ContainerID string `json:"container_id,omitempty"`
 }
 
 // ResponseLogprob contains token log-probability information.

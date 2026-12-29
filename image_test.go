@@ -105,7 +105,10 @@ func TestImageFormBuilderFailures(t *testing.T) {
 				}
 				fb.mockClose = func() error { return nil }
 			},
-			req: ImageEditRequest{Image: bytes.NewBuffer(nil), Mask: bytes.NewBuffer(nil)},
+			req: ImageEditRequest{
+				Image: bytes.NewBuffer(nil), Mask: bytes.NewBuffer(nil), N: 1,
+				Size: CreateImageSize1024x1024, ResponseFormat: CreateImageResponseFormatURL,
+			},
 		},
 		{
 			name: "size",
@@ -119,7 +122,10 @@ func TestImageFormBuilderFailures(t *testing.T) {
 				}
 				fb.mockClose = func() error { return nil }
 			},
-			req: ImageEditRequest{Image: bytes.NewBuffer(nil), Mask: bytes.NewBuffer(nil)},
+			req: ImageEditRequest{
+				Image: bytes.NewBuffer(nil), Mask: bytes.NewBuffer(nil), N: 1,
+				Size: CreateImageSize1024x1024, ResponseFormat: CreateImageResponseFormatURL,
+			},
 		},
 		{
 			name: "response_format",
@@ -133,7 +139,10 @@ func TestImageFormBuilderFailures(t *testing.T) {
 				}
 				fb.mockClose = func() error { return nil }
 			},
-			req: ImageEditRequest{Image: bytes.NewBuffer(nil), Mask: bytes.NewBuffer(nil)},
+			req: ImageEditRequest{
+				Image: bytes.NewBuffer(nil), Mask: bytes.NewBuffer(nil), N: 1,
+				Size: CreateImageSize1024x1024, ResponseFormat: CreateImageResponseFormatURL,
+			},
 		},
 		{
 			name: "close",
@@ -207,6 +216,42 @@ func TestImageEditOptionalFieldWriteFailures(t *testing.T) {
 	}
 }
 
+func TestVariImageOptionalFieldWriteFailures(t *testing.T) {
+	ctx := context.Background()
+	mockFailedErr := fmt.Errorf("mock form builder fail")
+
+	tests := []struct {
+		name string
+		req  ImageVariRequest
+	}{
+		{name: "model", req: ImageVariRequest{Image: bytes.NewBuffer(nil), Model: CreateImageModelDallE2}},
+		{name: "user", req: ImageVariRequest{Image: bytes.NewBuffer(nil), User: "test-user"}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := DefaultConfig("")
+			cfg.BaseURL = ""
+			client := NewClientWithConfig(cfg)
+			client.createFormBuilder = func(io.Writer) utils.FormBuilder {
+				return &mockFormBuilder{
+					mockCreateFormFileReader: func(string, io.Reader, string) error { return nil },
+					mockWriteField: func(field, _ string) error {
+						if field == tc.name {
+							return mockFailedErr
+						}
+						return nil
+					},
+					mockClose: func() error { return nil },
+				}
+			}
+
+			_, err := client.CreateVariImage(ctx, tc.req)
+			checks.ErrorIs(t, err, mockFailedErr, "CreateVariImage should return error if form builder fails")
+		})
+	}
+}
+
 func TestVariImageFormBuilderFailures(t *testing.T) {
 	ctx := context.Background()
 	mockFailedErr := fmt.Errorf("mock form builder fail")
@@ -245,7 +290,10 @@ func TestVariImageFormBuilderFailures(t *testing.T) {
 				}
 				fb.mockClose = func() error { return nil }
 			},
-			req: ImageVariRequest{Image: bytes.NewBuffer(nil)},
+			req: ImageVariRequest{
+				Image: bytes.NewBuffer(nil), N: 1,
+				Size: CreateImageSize1024x1024, ResponseFormat: CreateImageResponseFormatURL,
+			},
 		},
 		{
 			name: "size",
@@ -259,7 +307,10 @@ func TestVariImageFormBuilderFailures(t *testing.T) {
 				}
 				fb.mockClose = func() error { return nil }
 			},
-			req: ImageVariRequest{Image: bytes.NewBuffer(nil)},
+			req: ImageVariRequest{
+				Image: bytes.NewBuffer(nil), N: 1,
+				Size: CreateImageSize1024x1024, ResponseFormat: CreateImageResponseFormatURL,
+			},
 		},
 		{
 			name: "response_format",
@@ -273,7 +324,10 @@ func TestVariImageFormBuilderFailures(t *testing.T) {
 				}
 				fb.mockClose = func() error { return nil }
 			},
-			req: ImageVariRequest{Image: bytes.NewBuffer(nil)},
+			req: ImageVariRequest{
+				Image: bytes.NewBuffer(nil), N: 1,
+				Size: CreateImageSize1024x1024, ResponseFormat: CreateImageResponseFormatURL,
+			},
 		},
 		{
 			name: "close",

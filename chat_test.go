@@ -1037,6 +1037,33 @@ func getChatCompletionBody(r *http.Request) (openai.ChatCompletionRequest, error
 	return completion, nil
 }
 
+func TestChatCompletionRefusalLogProbs(t *testing.T) {
+	const payload = `{
+		"message": {"role": "assistant", "refusal": "No"},
+		"logprobs": {
+			"content": null,
+			"refusal": [{
+				"token": "No", "logprob": -0.25, "bytes": [78, 111],
+				"top_logprobs": [{"token": "I", "logprob": -1.5, "bytes": [73]}]
+			}]
+		}
+	}`
+	var choice openai.ChatCompletionChoice
+	checks.NoError(t, json.Unmarshal([]byte(payload), &choice))
+
+	want := &openai.LogProbs{
+		Refusal: []openai.LogProb{{
+			Token:       "No",
+			LogProb:     -0.25,
+			Bytes:       []byte("No"),
+			TopLogProbs: []openai.TopLogProbs{{Token: "I", LogProb: -1.5, Bytes: []byte("I")}},
+		}},
+	}
+	if !reflect.DeepEqual(choice.LogProbs, want) {
+		t.Errorf("logprobs = %#v, want %#v", choice.LogProbs, want)
+	}
+}
+
 func TestFinishReason(t *testing.T) {
 	c := &openai.ChatCompletionChoice{
 		FinishReason: openai.FinishReasonNull,

@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+
+	utils "github.com/sashabaranov/go-openai/internal"
 )
 
 // Image sizes defined by the OpenAI API.
@@ -199,38 +201,14 @@ func (c *Client) CreateEditImage(ctx context.Context, request ImageEditRequest) 
 		return
 	}
 
-	if request.Model != "" {
-		err = builder.WriteField("model", request.Model)
-		if err != nil {
-			return
-		}
-	}
-
-	if request.Quality != "" {
-		err = builder.WriteField("quality", request.Quality)
-		if err != nil {
-			return
-		}
-	}
-
-	if request.User != "" {
-		err = builder.WriteField("user", request.User)
-		if err != nil {
-			return
-		}
-	}
-
-	err = builder.WriteField("n", strconv.Itoa(request.N))
-	if err != nil {
-		return
-	}
-
-	err = builder.WriteField("size", request.Size)
-	if err != nil {
-		return
-	}
-
-	err = builder.WriteField("response_format", request.ResponseFormat)
+	err = writeOptionalImageFields(builder, []imageFormField{
+		{name: "model", value: request.Model},
+		{name: "quality", value: request.Quality},
+		{name: "user", value: request.User},
+		{name: "n", value: optionalImageIntValue(request.N)},
+		{name: "size", value: request.Size},
+		{name: "response_format", value: request.ResponseFormat},
+	})
 	if err != nil {
 		return
 	}
@@ -278,17 +256,13 @@ func (c *Client) CreateVariImage(ctx context.Context, request ImageVariRequest) 
 		return
 	}
 
-	err = builder.WriteField("n", strconv.Itoa(request.N))
-	if err != nil {
-		return
-	}
-
-	err = builder.WriteField("size", request.Size)
-	if err != nil {
-		return
-	}
-
-	err = builder.WriteField("response_format", request.ResponseFormat)
+	err = writeOptionalImageFields(builder, []imageFormField{
+		{name: "model", value: request.Model},
+		{name: "user", value: request.User},
+		{name: "n", value: optionalImageIntValue(request.N)},
+		{name: "size", value: request.Size},
+		{name: "response_format", value: request.ResponseFormat},
+	})
 	if err != nil {
 		return
 	}
@@ -311,4 +285,31 @@ func (c *Client) CreateVariImage(ctx context.Context, request ImageVariRequest) 
 
 	err = c.sendRequest(req, &response)
 	return
+}
+
+type imageFormField struct {
+	name  string
+	value string
+}
+
+// writeOptionalImageFields writes each field that is set, omitting zero
+// values so the API applies its defaults instead of rejecting, for
+// example, n=0 or an empty size.
+func writeOptionalImageFields(builder utils.FormBuilder, fields []imageFormField) error {
+	for _, field := range fields {
+		if field.value == "" {
+			continue
+		}
+		if err := builder.WriteField(field.name, field.value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func optionalImageIntValue(value int) string {
+	if value == 0 {
+		return ""
+	}
+	return strconv.Itoa(value)
 }

@@ -218,6 +218,98 @@ func TestImageVariation(t *testing.T) {
 	checks.NoError(t, err, "CreateImage error")
 }
 
+func TestImageVariationSendsOptionalFields(t *testing.T) {
+	client, server, teardown := setupOpenAITestServer()
+	defer teardown()
+
+	server.RegisterHandler("/v1/images/variations", func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Errorf("ParseMultipartForm error: %v", err)
+			http.Error(w, "could not parse multipart form", http.StatusBadRequest)
+			return
+		}
+
+		for field, want := range map[string]string{
+			"model":           openai.CreateImageModelDallE2,
+			"user":            "test-user",
+			"n":               "2",
+			"size":            openai.CreateImageSize512x512,
+			"response_format": openai.CreateImageResponseFormatB64JSON,
+		} {
+			if got := r.FormValue(field); got != want {
+				t.Errorf("%s = %q, want %q", field, got, want)
+			}
+		}
+
+		_, err := fmt.Fprintln(w, `{}`)
+		checks.NoError(t, err, "Write response error")
+	})
+
+	_, err := client.CreateVariImage(context.Background(), openai.ImageVariRequest{
+		Image:          openai.WrapReader(strings.NewReader("image"), "image.png", "image/png"),
+		Model:          openai.CreateImageModelDallE2,
+		N:              2,
+		Size:           openai.CreateImageSize512x512,
+		ResponseFormat: openai.CreateImageResponseFormatB64JSON,
+		User:           "test-user",
+	})
+	checks.NoError(t, err, "CreateVariImage error")
+}
+
+func TestImageEditAndVariationOmitUnsetOptionalFields(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		path string
+		call func(*openai.Client) error
+	}{
+		{
+			name: "edit",
+			path: "/v1/images/edits",
+			call: func(client *openai.Client) error {
+				_, err := client.CreateEditImage(context.Background(), openai.ImageEditRequest{
+					Image:  openai.WrapReader(strings.NewReader("image"), "image.png", "image/png"),
+					Prompt: "There is a turtle in the pool",
+				})
+				return err
+			},
+		},
+		{
+			name: "variation",
+			path: "/v1/images/variations",
+			call: func(client *openai.Client) error {
+				_, err := client.CreateVariImage(context.Background(), openai.ImageVariRequest{
+					Image: openai.WrapReader(strings.NewReader("image"), "image.png", "image/png"),
+				})
+				return err
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, server, teardown := setupOpenAITestServer()
+			defer teardown()
+
+			server.RegisterHandler(tc.path, func(w http.ResponseWriter, r *http.Request) {
+				if err := r.ParseMultipartForm(1 << 20); err != nil {
+					t.Errorf("ParseMultipartForm error: %v", err)
+					http.Error(w, "could not parse multipart form", http.StatusBadRequest)
+					return
+				}
+
+				for _, field := range []string{"model", "user", "n", "size", "response_format"} {
+					if values, ok := r.MultipartForm.Value[field]; ok {
+						t.Errorf("%s = %q, want field omitted", field, values)
+					}
+				}
+
+				_, err := fmt.Fprintln(w, `{}`)
+				checks.NoError(t, err, "Write response error")
+			})
+
+			checks.NoError(t, tc.call(client), "image request error")
+		})
+	}
+}
+
 // handleVariateImageEndpoint Handles the images endpoint by the test server.
 func handleVariateImageEndpoint(w http.ResponseWriter, r *http.Request) {
 	var resBytes []byte

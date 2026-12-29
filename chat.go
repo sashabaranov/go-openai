@@ -433,6 +433,8 @@ type LogProb struct {
 type LogProbs struct {
 	// Content is a list of message content tokens with log probability information.
 	Content []LogProb `json:"content"`
+	// Refusal is a list of message refusal tokens with log probability information.
+	Refusal []LogProb `json:"refusal,omitempty"`
 }
 
 type Prediction struct {

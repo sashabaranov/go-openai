@@ -98,3 +98,27 @@ func TestStreamReaderPropagatesReadErrorWhenErrorResponseIsEmpty(t *testing.T) {
 	_, err := stream.Recv()
 	checks.ErrorIs(t, err, io.EOF, "expected the underlying io.EOF to propagate")
 }
+
+func TestStreamReaderStripsOnlyLeadingBOM(t *testing.T) {
+	const body = "\uFEFFdata: {\"id\":\"first\"}\n\n" +
+		"\uFEFFdata: {\"id\":\"ignored\"}\n\n" +
+		"data: {\"id\":\"second\"}\n\n" +
+		"data: [DONE]\n\n"
+	stream := &streamReader[ChatCompletionStreamResponse]{
+		emptyMessagesLimit: defaultEmptyMessagesLimit,
+		reader:             bufio.NewReader(bytes.NewBufferString(body)),
+		errAccumulator:     utils.NewErrorAccumulator(),
+		unmarshaler:        &utils.JSONUnmarshaler{},
+	}
+	for _, want := range []string{"first", "second"} {
+		chunk, err := stream.Recv()
+		if err != nil {
+			t.Fatalf("receiving %q: %v", want, err)
+		}
+		if chunk.ID != want {
+			t.Fatalf("got ID %q, want %q", chunk.ID, want)
+		}
+	}
+	_, err := stream.Recv()
+	checks.ErrorIs(t, err, io.EOF, "expected EOF after [DONE]")
+}

@@ -23,6 +23,7 @@ type streamable interface {
 type streamReader[T streamable] struct {
 	emptyMessagesLimit uint
 	isFinished         bool
+	started            bool
 
 	reader         *bufio.Reader
 	response       *http.Response
@@ -76,6 +77,11 @@ func (stream *streamReader[T]) processLines() ([]byte, error) {
 			return nil, readErr
 		}
 
+		if !stream.started {
+			// SSE permits a single UTF-8 BOM at the start of the stream.
+			rawLine = bytes.TrimPrefix(rawLine, []byte("\uFEFF"))
+			stream.started = true
+		}
 		noSpaceLine := bytes.TrimSpace(rawLine)
 		if errorPrefix.Match(noSpaceLine) {
 			hasErrorPrefix = true

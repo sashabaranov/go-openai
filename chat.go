@@ -138,7 +138,7 @@ func (m ChatCompletionMessage) MarshalJSON() ([]byte, error) {
 		return json.Marshal(msg)
 	}
 
-	msg := struct {
+	type textMessage struct {
 		Role             string            `json:"role"`
 		Content          string            `json:"content,omitempty"`
 		Refusal          string            `json:"refusal,omitempty"`
@@ -148,8 +148,15 @@ func (m ChatCompletionMessage) MarshalJSON() ([]byte, error) {
 		FunctionCall     *FunctionCall     `json:"function_call,omitempty"`
 		ToolCalls        []ToolCall        `json:"tool_calls,omitempty"`
 		ToolCallID       string            `json:"tool_call_id,omitempty"`
-	}(m)
-	return json.Marshal(msg)
+	}
+	// A tool result requires content even when the tool returned an empty string.
+	if m.Role == ChatMessageRoleTool && m.Content == "" {
+		return json.Marshal(struct {
+			textMessage
+			Content string `json:"content"`
+		}{textMessage: textMessage(m)})
+	}
+	return json.Marshal(textMessage(m))
 }
 
 func (m *ChatCompletionMessage) UnmarshalJSON(bs []byte) error {

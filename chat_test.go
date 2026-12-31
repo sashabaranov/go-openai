@@ -805,6 +805,40 @@ func TestMultipartChatCompletions(t *testing.T) {
 	checks.NoError(t, err, "CreateAzureChatCompletion error")
 }
 
+func TestChatCompletionEmptyToolResult(t *testing.T) {
+	request := openai.ChatCompletionRequest{
+		Messages: []openai.ChatCompletionMessage{
+			{
+				Role: openai.ChatMessageRoleAssistant,
+				ToolCalls: []openai.ToolCall{{
+					ID: "call_1", Type: openai.ToolTypeFunction,
+					Function: openai.FunctionCall{Name: "lookup", Arguments: "{}"},
+				}},
+			},
+			{Role: openai.ChatMessageRoleTool, ToolCallID: "call_1", Content: ""},
+		},
+	}
+	data, err := json.Marshal(request)
+	checks.NoErrorF(t, err)
+
+	var payload struct {
+		Messages []struct {
+			Content    json.RawMessage `json:"content"`
+			ToolCallID string          `json:"tool_call_id"`
+		} `json:"messages"`
+	}
+	checks.NoErrorF(t, json.Unmarshal(data, &payload))
+	if len(payload.Messages) != len(request.Messages) {
+		t.Fatalf("unexpected messages: %s", data)
+	}
+	if payload.Messages[0].Content != nil {
+		t.Errorf("unexpected content on assistant tool call: %s", data)
+	}
+	if result := payload.Messages[1]; result.ToolCallID != "call_1" || string(result.Content) != `""` {
+		t.Errorf("expected tool result with empty string content: %s", data)
+	}
+}
+
 func TestMultipartChatMessageSerialization(t *testing.T) {
 	jsonText := `[{"role":"system","content":"system-message"},` +
 		`{"role":"user","content":[{"type":"text","text":"nice-text"},` +

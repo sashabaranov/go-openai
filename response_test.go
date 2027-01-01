@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/sashabaranov/go-openai"
@@ -201,6 +202,67 @@ func TestCreateResponseUsesOutputTextConvenienceField(t *testing.T) {
 	}
 	if response.GetOutputText() != "convenience text" {
 		t.Errorf("expected output_text field to take precedence")
+	}
+}
+
+func TestGetOutputTextPreservesPartAndItemOrder(t *testing.T) {
+	var response openai.CreateResponseResponse
+	err := json.Unmarshal([]byte(`{"output":[
+		{"type":"reasoning","summary":[{"type":"summary_text","text":"ignore"}]},
+		{"type":"message","content":[
+			{"type":"output_text","text":"Order ","logprobs":[{"token":"Order","logprob":-0.2}]},
+			{"type":"refusal","refusal":"ignore"},
+			{"type":"output_text","text":"東京-"}
+		]},
+		{"type":"message","content":[{"type":"output_text","text":"123"}]}
+	]}`), &response)
+	checks.NoError(t, err, "decode response")
+	if got := response.GetOutputText(); got != "Order 東京-123" {
+		t.Errorf("unexpected output text: %q", got)
+	}
+}
+
+func TestGetOutputTextMixedRepresentations(t *testing.T) {
+	response := openai.CreateResponseResponse{Output: []any{
+		map[string]any{"content": []any{
+			map[string]any{"type": "output_text", "text": "one"},
+			openai.ResponseOutputContent{Type: "output_text", Text: " two"},
+		}},
+		map[string]any{"content": []any{
+			map[string]any{"type": "output_text", "text": "invalid item"},
+			map[string]any{"type": "output_text", "text": 123},
+		}},
+		func() {},
+		map[string]any{"content": []any{map[string]any{"type": 123}}},
+		openai.ResponseOutputItem{Content: []openai.ResponseOutputContent{{Type: "output_text", Text: " three"}}},
+	}}
+	if got := response.GetOutputText(); got != "one two three" {
+		t.Errorf("unexpected output text: %q", got)
+	}
+}
+
+func BenchmarkGetOutputText(b *testing.B) {
+	const tokenCount = 256
+	const token = `{"token":"a","bytes":[97],"logprob":-0.2,"top_logprobs":[{"token":"a","logprob":-0.2}]}`
+	text := strings.Repeat("a", tokenCount)
+	for _, tc := range []struct{ name, logprobs string }{
+		{"text", ""},
+		{"logprobs", `,"logprobs":[` + strings.Repeat(token+",", tokenCount-1) + token + "]"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			data := `{"output":[{"type":"message","content":[{"type":"output_text","text":"` + text + `"` + tc.logprobs + `}]}]}`
+			var response openai.CreateResponseResponse
+			if err := json.Unmarshal([]byte(data), &response); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if response.GetOutputText() != text {
+					b.Fatal("unexpected output text")
+				}
+			}
+		})
 	}
 }
 

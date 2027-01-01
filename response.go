@@ -360,8 +360,13 @@ func (r CreateResponseResponse) GetOutputText() string {
 		return r.OutputText
 	}
 
-	var output strings.Builder
+	var output []string
 	for _, rawItem := range r.Output {
+		if texts, ok := appendDecodedOutputText(output, rawItem); ok {
+			output = texts
+			continue
+		}
+
 		data, err := json.Marshal(rawItem)
 		if err != nil {
 			continue
@@ -372,11 +377,43 @@ func (r CreateResponseResponse) GetOutputText() string {
 		}
 		for _, content := range item.Content {
 			if content.Type == "output_text" {
-				output.WriteString(content.Text)
+				output = append(output, content.Text)
 			}
 		}
 	}
-	return output.String()
+	return strings.Join(output, "")
+}
+
+// Read the shape produced by encoding/json without re-encoding annotations or
+// token logprobs. Only use the appended slice if the entire item is supported.
+func appendDecodedOutputText(dst []string, rawItem any) ([]string, bool) {
+	item, ok := rawItem.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	parts, ok := item["content"].([]any)
+	if !ok {
+		return nil, false
+	}
+	for _, rawPart := range parts {
+		part, isMap := rawPart.(map[string]any)
+		if !isMap {
+			return nil, false
+		}
+		kind, isString := part["type"].(string)
+		if !isString {
+			return nil, false
+		}
+		if kind != "output_text" {
+			continue
+		}
+		text, isString := part["text"].(string)
+		if !isString {
+			return nil, false
+		}
+		dst = append(dst, text)
+	}
+	return dst, true
 }
 
 // RetrieveResponseOptions controls optional data returned by RetrieveResponse.

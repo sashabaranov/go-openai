@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"testing"
 
@@ -406,5 +408,121 @@ func TestResponseLifecycleEndpoints(t *testing.T) { //nolint:gocognit
 	checks.NoError(t, err, "CompactResponse returned error")
 	if compaction.ID != "cmp_123" || len(compaction.Output) != 1 {
 		t.Errorf("unexpected compaction response: %#v", compaction)
+	}
+}
+
+func TestAzureResponseEndpointsPreserveEscapedID(t *testing.T) {
+	cases := []struct {
+		name string
+		id   string
+	}{
+		{name: "slash", id: "resp/123"},
+		{name: "query delimiter", id: "resp?foo=bar"},
+		{name: "fragment delimiter", id: "resp#frag"},
+		{name: "literal percent", id: "resp%20123"},
+		{name: "space", id: "resp 123"},
+		{name: "control char", id: "resp\t123"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertAzureResponseEscapedIDRequests(t, tc.id)
+		})
+	}
+}
+
+func assertAzureResponseEscapedIDRequests(t *testing.T, responseID string) {
+	t.Helper()
+
+	const apiVersion = "2024-10-21"
+	escapedID := url.PathEscape(responseID)
+	wantBasePath := "/openai/responses/" + escapedID
+
+	var (
+		gotMethod      string
+		gotEscapedPath string
+		gotQuery       url.Values
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotEscapedPath = r.URL.EscapedPath()
+		gotQuery = r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		_, writeErr := w.Write([]byte(`{"id":"resp_ok","object":"response","deleted":true,"data":[]}`))
+		checks.NoError(t, writeErr, "write mock response")
+	}))
+	defer srv.Close()
+
+	cfg := openai.DefaultAzureConfig("azure-key", srv.URL)
+	cfg.APIVersion = apiVersion
+	client := openai.NewClientWithConfig(cfg)
+	ctx := context.Background()
+
+	_, err := client.RetrieveResponse(ctx, responseID, openai.RetrieveResponseOptions{
+		Include: []openai.ResponseInclude{openai.ResponseIncludeFileSearchCallResults},
+	})
+	checks.NoError(t, err, "RetrieveResponse returned error")
+	assertObservedRequest(t, gotMethod, http.MethodGet, gotEscapedPath, wantBasePath, gotQuery, map[string]string{
+		"api-version": apiVersion,
+		"include":     string(openai.ResponseIncludeFileSearchCallResults),
+	})
+
+	_, err = client.DeleteResponse(ctx, responseID)
+	checks.NoError(t, err, "DeleteResponse returned error")
+	assertObservedRequest(t, gotMethod, http.MethodDelete, gotEscapedPath, wantBasePath, gotQuery, map[string]string{
+		"api-version": apiVersion,
+	})
+
+	_, err = client.CancelResponse(ctx, responseID)
+	checks.NoError(t, err, "CancelResponse returned error")
+	assertObservedRequest(
+		t,
+		gotMethod,
+		http.MethodPost,
+		gotEscapedPath,
+		wantBasePath+"/cancel",
+		gotQuery,
+		map[string]string{"api-version": apiVersion},
+	)
+
+	_, err = client.ListResponseInputItems(ctx, responseID, openai.ResponseInputItemsListOptions{
+		After: "item_1",
+		Limit: 10,
+	})
+	checks.NoError(t, err, "ListResponseInputItems returned error")
+	assertObservedRequest(
+		t,
+		gotMethod,
+		http.MethodGet,
+		gotEscapedPath,
+		wantBasePath+"/input_items",
+		gotQuery,
+		map[string]string{
+			"api-version": apiVersion,
+			"after":       "item_1",
+			"limit":       "10",
+		},
+	)
+}
+
+func assertObservedRequest(
+	t *testing.T,
+	gotMethod, wantMethod string,
+	gotPath, wantPath string,
+	gotQuery url.Values,
+	wantQuery map[string]string,
+) {
+	t.Helper()
+	if gotMethod != wantMethod {
+		t.Errorf("method = %q, want %q", gotMethod, wantMethod)
+	}
+	if gotPath != wantPath {
+		t.Errorf("escaped path = %q, want %q", gotPath, wantPath)
+	}
+	for key, want := range wantQuery {
+		if got := gotQuery.Get(key); got != want {
+			t.Errorf("query %q = %q, want %q (raw query: %q)", key, got, want, gotQuery.Encode())
+		}
 	}
 }

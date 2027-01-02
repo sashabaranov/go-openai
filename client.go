@@ -292,7 +292,7 @@ func (c *Client) suffixWithAPIVersion(suffix string) string {
 	}
 	query := parsedSuffix.Query()
 	query.Add("api-version", c.config.APIVersion)
-	return fmt.Sprintf("%s?%s", parsedSuffix.Path, query.Encode())
+	return fmt.Sprintf("%s?%s", parsedSuffix.EscapedPath(), query.Encode())
 }
 
 func (c *Client) baseURLWithAzureDeployment(baseURL, suffix, model string) (newBaseURL string) {

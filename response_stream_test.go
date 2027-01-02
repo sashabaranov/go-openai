@@ -133,3 +133,33 @@ func TestCreateResponseStreamMalformedEvent(t *testing.T) {
 		t.Fatalf("expected JSON syntax error, got %T: %v", err, err)
 	}
 }
+
+func TestCreateResponseStreamMCPServerLabel(t *testing.T) {
+	client, server, teardown := setupOpenAITestServer()
+	defer teardown()
+
+	server.RegisterHandler("/v1/responses", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		data := `data: {"type":"response.output_item.done","sequence_number":1,"output_index":0,` +
+			`"item":{"id":"mcp_1","type":"mcp_call","name":"search","server_label":"docs","arguments":"{}"}}` + "\n\n" +
+			`data: {"type":"response.output_item.done","sequence_number":2,"output_index":1,` +
+			`"item":{"id":"mcp_2","type":"mcp_call","name":"search","server_label":"tickets","arguments":"{}"}}` + "\n\n"
+		_, err := io.WriteString(w, data)
+		checks.NoError(t, err, "write MCP calls")
+	})
+
+	stream, err := client.CreateResponseStream(context.Background(), openai.CreateResponseRequest{
+		Model: openai.GPT4o,
+		Input: "Search docs and tickets",
+	})
+	checks.NoErrorF(t, err, "create stream")
+	defer stream.Close()
+
+	for _, label := range []string{"docs", "tickets"} {
+		event, recvErr := stream.Recv()
+		checks.NoErrorF(t, recvErr, "receive MCP call")
+		if event.Item == nil || event.Item.Name != "search" || event.Item.ServerLabel != label {
+			t.Errorf("expected search on %q, got %#v", label, event.Item)
+		}
+	}
+}

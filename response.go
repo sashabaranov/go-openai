@@ -297,6 +297,8 @@ type ResponseSummaryPart struct {
 // ResponseOutputItem contains the common fields shared by response output item variants.
 // The top-level Output field remains []any so new variants can be consumed without a library release.
 type ResponseOutputItem struct {
+	ServerLabel string `json:"server_label,omitempty"`
+
 	ID        string                  `json:"id,omitempty"`
 	Type      string                  `json:"type"`
 	Status    string                  `json:"status,omitempty"`
